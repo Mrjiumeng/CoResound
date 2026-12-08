@@ -96,24 +96,6 @@ cd android
 
 The Opus codec is vendored at `third_party/opus-go`, so a fresh clone builds with no network dependency.
 
-### Signing (release APK)
-
-Release signing is intentionally **not** committed to git. Create your own key once:
-
-```bash
-keytool -genkeypair -v -keystore android/app/release.keystore -alias mykey \
-  -keyalg RSA -keysize 2048 -validity 10000 \
-  -storepass YOUR_PASS -keypass YOUR_PASS \
-  -dname "CN=Your Name, C=CN"
-
-# then create android/keystore.properties (never commit it):
-#   storeFile=release.keystore
-#   storePassword=YOUR_PASS
-#   keyAlias=mykey
-#   keyPassword=YOUR_PASS
-```
-
-With that file present, `assembleRelease` produces a signed, installable APK; without it, the release build still compiles but stays unsigned.
 
 ## Network troubleshooting (Wi-Fi client isolation)
 
