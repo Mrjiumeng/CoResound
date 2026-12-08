@@ -1,0 +1,534 @@
+// Code generated for linux/amd64 by 'ccgo --package-name opuscc --prefix-external Opus_ --prefix-typename OpusT_ -o opuscc/libopus.go -I .. -I ../include -I ../src -I ../celt -I ../silk -include config_ccgo.h -DOPUS_BUILD -DOPUS_DISABLE_INTRINSICS -DNONTHREADSAFE_PSEUDOSTACK -UVAR_ARRAYS -UUSE_ALLOCA -U__SSE__ -U__SSE2__ -U__SSE3__ -U__SSSE3__ -U__AVX__ -U__AVX2__ -std=c99 -O2 -fno-builtin -ignore-asm-errors -ignore-vector-functions ../src/opus.c ../src/opus_decoder.c ../src/opus_multistream.c ../src/opus_multistream_decoder.c ../src/mapping_matrix.c ../src/opus_projection_decoder.c ../src/extensions.c ../celt/celt.c ../celt/celt_lpc.c ../celt/kiss_fft.c ../celt/mathops.c ../celt/entdec.c ../celt/cwrs.c ../celt/celt_decoder.c ../celt/pitch.c ../celt/entenc.c ../celt/quant_bands.c ../celt/modes.c ../celt/vq.c ../celt/rate.c ../celt/entcode.c ../celt/bands.c ../celt/mdct.c ../celt/mini_kfft.c ../celt/laplace.c ../silk/CNG.c ../silk/code_signs.c ../silk/init_decoder.c ../silk/decode_core.c ../silk/decode_frame.c ../silk/decode_parameters.c ../silk/decode_indices.c ../silk/decode_pulses.c ../silk/decoder_set_fs.c ../silk/dec_API.c ../silk/gain_quant.c ../silk/interpolate.c ../silk/LP_variable_cutoff.c ../silk/NLSF_decode.c ../silk/PLC.c ../silk/shell_coder.c ../silk/tables_gain.c ../silk/tables_LTP.c ../silk/tables_NLSF_CB_NB_MB.c ../silk/tables_NLSF_CB_WB.c ../silk/tables_other.c ../silk/tables_pitch_lag.c ../silk/tables_pulses_per_block.c ../silk/VAD.c ../silk/NLSF_VQ.c ../silk/NLSF_unpack.c ../silk/NLSF_del_dec_quant.c ../silk/stereo_MS_to_LR.c ../silk/ana_filt_bank_1.c ../silk/biquad_alt.c ../silk/bwexpander_32.c ../silk/bwexpander.c ../silk/debug.c ../silk/decode_pitch.c ../silk/inner_prod_aligned.c ../silk/lin2log.c ../silk/log2lin.c ../silk/LPC_analysis_filter.c ../silk/LPC_inv_pred_gain.c ../silk/LPC_fit.c ../silk/table_LSF_cos.c ../silk/NLSF2A.c ../silk/NLSF_stabilize.c ../silk/NLSF_VQ_weights_laroia.c ../silk/pitch_est_tables.c ../silk/resampler.c ../silk/resampler_down2_3.c ../silk/resampler_down2.c ../silk/resampler_private_AR2.c ../silk/resampler_private_down_FIR.c ../silk/resampler_private_IIR_FIR.c ../silk/resampler_private_up2_HQ.c ../silk/resampler_rom.c ../silk/sigm_Q15.c ../silk/sort.c ../silk/sum_sqr_shift.c ../silk/stereo_decode_pred.c', DO NOT EDIT.
+
+package opuscc
+
+import (
+	"reflect"
+	"unsafe"
+
+	libc "github.com/kazzmir/opus-go/libcshim"
+)
+
+var _ reflect.Type
+
+func Opus_silk_decoder_set_fs(tls *libc.TLS, st *OpusT_silk_decoder_state, fsKHz, apiHz int32) int32 {
+	if fsKHz != 8 && fsKHz != 12 && fsKHz != 16 {
+		opusCeltFatal(tls, opusDiagnosticString(6261), opusDiagnosticString(6323), 43)
+	}
+	if st.Fnb_subfr != MAX_NB_SUBFR && st.Fnb_subfr != MAX_NB_SUBFR/2 {
+		opusCeltFatal(tls, opusDiagnosticString(6348), opusDiagnosticString(6323), 44)
+	}
+	st.Fsubfr_length = int32(int16(SUB_FRAME_LENGTH_MS)) * int32(int16(fsKHz))
+	frameLength := int32(int16(st.Fnb_subfr)) * int32(int16(st.Fsubfr_length))
+	ret := int32(0)
+	if st.Ffs_kHz != fsKHz || st.Ffs_API_hz != apiHz {
+		ret += Opus_silk_resampler_init(tls, &st.Fresampler_state, int32(int16(fsKHz))*int32(int16(1000)), apiHz, 0)
+		st.Ffs_API_hz = apiHz
+	}
+	if st.Ffs_kHz != fsKHz || frameLength != st.Fframe_length {
+		if fsKHz == 8 {
+			if st.Fnb_subfr == MAX_NB_SUBFR {
+				st.Fpitch_contour_iCDF = &Opus_silk_pitch_contour_NB_iCDF[0]
+			} else {
+				st.Fpitch_contour_iCDF = &Opus_silk_pitch_contour_10_ms_NB_iCDF[0]
+			}
+		} else {
+			if st.Fnb_subfr == MAX_NB_SUBFR {
+				st.Fpitch_contour_iCDF = &Opus_silk_pitch_contour_iCDF[0]
+			} else {
+				st.Fpitch_contour_iCDF = &Opus_silk_pitch_contour_10_ms_iCDF[0]
+			}
+		}
+		if st.Ffs_kHz != fsKHz {
+			st.Fltp_mem_length = int32(int16(LTP_MEM_LENGTH_MS)) * int32(int16(fsKHz))
+			if fsKHz == 8 || fsKHz == 12 {
+				st.FLPC_order = MIN_LPC_ORDER
+				st.FpsNLSF_CB = &Opus_silk_NLSF_CB_NB_MB
+			} else {
+				st.FLPC_order = MAX_LPC_ORDER
+				st.FpsNLSF_CB = &Opus_silk_NLSF_CB_WB
+			}
+			switch fsKHz {
+			case 16:
+				st.Fpitch_lag_low_bits_iCDF = &Opus_silk_uniform8_iCDF[0]
+			case 12:
+				st.Fpitch_lag_low_bits_iCDF = &Opus_silk_uniform6_iCDF[0]
+			case 8:
+				st.Fpitch_lag_low_bits_iCDF = &Opus_silk_uniform4_iCDF[0]
+			}
+			st.Ffirst_frame_after_reset = 1
+			st.FlagPrev = 100
+			st.FLastGainIndex = 10
+			st.FprevSignalType = TYPE_NO_VOICE_ACTIVITY
+			clear(st.FoutBuf[:])
+			clear(st.FsLPC_Q14_buf[:])
+		}
+		st.Ffs_kHz = fsKHz
+		st.Fframe_length = frameLength
+	}
+	if st.Fframe_length <= 0 || st.Fframe_length > SUB_FRAME_LENGTH_MS*MAX_NB_SUBFR*MAX_FS_KHZ {
+		opusCeltFatal(tls, opusDiagnosticString(6435), opusDiagnosticString(6323), 104)
+	}
+	return ret
+}
+
+const CELT_SIG_SCALE9 = 32768
+
+/* Copyright (C) 2007 Jean-Marc Valin
+
+   File: os_support.h
+   This is the (tiny) OS abstraction layer. Aside from math.h, this is the
+   only place where system headers are allowed.
+
+   Redistribution and use in source and binary forms, with or without
+   modification, are permitted provided that the following conditions are
+   met:
+
+   1. Redistributions of source code must retain the above copyright notice,
+   this list of conditions and the following disclaimer.
+
+   2. Redistributions in binary form must reproduce the above copyright
+   notice, this list of conditions and the following disclaimer in the
+   documentation and/or other materials provided with the distribution.
+
+   THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
+   IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES
+   OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+   DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
+   INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+   (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+   SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+   HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
+   STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
+   ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+   POSSIBILITY OF SUCH DAMAGE.
+*/
+
+// C documentation
+//
+//	/************************/
+//	/* Decoder Super Struct */
+//	/************************/
+type OpusT_silk_decoder = struct {
+	Fchannel_state           [2]OpusT_silk_decoder_state
+	FsStereo                 OpusT_stereo_dec_state
+	FnChannelsAPI            int32
+	FnChannelsInternal       int32
+	Fprev_decode_only_middle int32
+}
+
+/*********************/
+/* Decoder functions */
+/*********************/
+func Opus_silk_LoadOSCEModels(tls *libc.TLS, decState *OpusT_silk_decoder, data *byte, len1 int32) (r int32) {
+	_ = decState
+	_ = data
+	_ = len1
+	return SILK_NO_ERROR
+}
+
+func Opus_silk_Get_Decoder_Size(tls *libc.TLS, decSizeBytes *int32) (r int32) {
+	*decSizeBytes = int32(unsafe.Sizeof(OpusT_silk_decoder{}))
+	return SILK_NO_ERROR
+}
+
+// C documentation
+//
+//	/* Reset decoder state */
+func Opus_silk_ResetDecoder(tls *libc.TLS, decState *OpusT_silk_decoder) int32 {
+	ret := int32(SILK_NO_ERROR)
+	for n := range decState.Fchannel_state {
+		ret = Opus_silk_reset_decoder(tls, &decState.Fchannel_state[n])
+	}
+	decState.FsStereo = OpusT_stereo_dec_state{}
+	decState.Fprev_decode_only_middle = 0
+	return ret
+}
+
+func Opus_silk_InitDecoder(tls *libc.TLS, decState *OpusT_silk_decoder) int32 {
+	ret := int32(SILK_NO_ERROR)
+	Opus_silk_LoadOSCEModels(tls, decState, nil, 0)
+	for n := range decState.Fchannel_state {
+		ret = Opus_silk_init_decoder(tls, &decState.Fchannel_state[n])
+	}
+	decState.FsStereo = OpusT_stereo_dec_state{}
+	decState.Fprev_decode_only_middle = 0
+	return ret
+}
+
+// C documentation
+//
+//	/* Decode a frame */
+func Opus_silk_Decode(tls *libc.TLS, decState *OpusT_silk_decoder, decControl *OpusT_silk_DecControlStruct, lostFlag, newPacketFlag int32, psRangeDec *OpusT_ec_dec, samplesOut *float32, nSamplesOut *int32, arch int32) int32 {
+	return silk_Decode(tls, decState, decControl, lostFlag, newPacketFlag, psRangeDec, samplesOut, nSamplesOut, arch)
+}
+
+func silkDecodeAPIResample(tls *libc.TLS, state *OpusT_silk_resampler_state_struct, output, channel []int16, count int32) int32 {
+	return Opus_silk_resampler(tls, state, unsafe.SliceData(output), unsafe.SliceData(channel[1:]), count)
+}
+
+func silkDecodeAPIChannelStorage(channels, length int32) []int16 {
+	return make([]int16, channels*(length+2))
+}
+
+func silkDecodeAPIChannelViews(storage []int16, length, channels int32) [2][]int16 {
+	var views [2][]int16
+	views[0] = storage[:length+2]
+	if channels == 2 {
+		views[1] = storage[length+2 : 2*(length+2)]
+	}
+	return views
+}
+func silkDecodeAPIMonoHistory(stereo *OpusT_stereo_dec_state, channel []int16, count int32) {
+	copy(channel[:2], stereo.FsMid[:])
+	copy(stereo.FsMid[:], channel[count:count+2])
+}
+
+func silkDecodeAPICount(decoder *OpusT_silk_decoder, control *OpusT_silk_DecControlStruct, count *int32, internal int32) {
+	*count = internal * control.FAPI_sampleRate / (int32(int16(decoder.Fchannel_state[0].Ffs_kHz)) * int32(int16(1000)))
+}
+func silkDecodeAPIOutput(output *float32, input *int16, count *int32, channel, stride int32) {
+	pcm := unsafe.Slice(input, *count)
+	samples := unsafe.Slice(output, *count*stride)
+	for i := int32(0); i < *count; i++ {
+		samples[channel+stride*i] = float32(float32(pcm[i]) * (float32(1) / float32(32768)))
+	}
+}
+func silkDecodeAPIDuplicate(output *float32, count *int32) {
+	samples := unsafe.Slice(output, 2*(*count))
+	for i := int32(0); i < *count; i++ {
+		samples[1+2*i] = samples[2*i]
+	}
+}
+
+func silkDecodeAPILBRR(tls *libc.TLS, decoder *OpusT_silk_decoder_state, ec *OpusT_ec_ctx) {
+	clear(decoder.FLBRR_flags[:])
+	if decoder.FLBRR_flag != 0 {
+		if decoder.FnFramesPerPacket == 1 {
+			decoder.FLBRR_flags[0] = 1
+		} else {
+			symbol := Opus_ec_dec_icdf(tls, ec, Opus_silk_LBRR_flags_iCDF_ptr[decoder.FnFramesPerPacket-2], 8) + 1
+			for i := int32(0); i < decoder.FnFramesPerPacket; i++ {
+				decoder.FLBRR_flags[i] = (symbol >> i) & 1
+			}
+		}
+	}
+}
+
+// C uses sizeof(resampler_state), not a fixed 400-byte amd64 image. Typed
+// assignment also barriers its coefficient pointer on both 32- and 64-bit Go.
+func silkDecodeAPIStartStereo(decoder *OpusT_silk_decoder, control *OpusT_silk_DecControlStruct) {
+	if control.FnChannelsAPI == 2 && control.FnChannelsInternal == 2 && (decoder.FnChannelsAPI == 1 || decoder.FnChannelsInternal == 1) {
+		clear(decoder.FsStereo.Fpred_prev_Q13[:])
+		clear(decoder.FsStereo.FsSide[:])
+		decoder.Fchannel_state[1].Fresampler_state = decoder.Fchannel_state[0].Fresampler_state
+	}
+}
+
+func silkDecodeAPIPacketStart(decoder *OpusT_silk_decoder, channels *int32, newPacket int32) {
+	if newPacket != 0 {
+		for n := int32(0); n < *channels; n++ {
+			decoder.Fchannel_state[n].FnFramesDecoded = 0
+		}
+	}
+}
+
+// Fully typed active API, using Go-owned channel and resampling storage.
+// TLS is only forwarded to typed helpers/assertions; no pseudostack is consumed.
+func silk_Decode(tls *libc.TLS, decState *OpusT_silk_decoder, decControl *OpusT_silk_DecControlStruct, lostFlag int32, newPacketFlag int32, psRangeDec *OpusT_ec_dec, samplesOut *float32, nSamplesOut *int32, arch int32) (r int32) {
+	var FrameIndex, condCoding, condCoding1, fs_kHz_dec, has_side, i, n, ret, stereo_to_mono, v51 int32
+	var psDec *OpusT_silk_decoder
+	var channel_state *OpusT_silk_decoder_state
+	var samplesOut1_tmp_storage1 []int16
+	var samplesOut2_tmp, resample_out_ptr []int16
+	var mult_tab [3]int32
+	var samplesOut1_tmp [2][]int16
+	var decode_only_middle int32
+	var nSamplesOutDec OpusT_opus_int32
+	var MS_pred_Q13 [2]OpusT_opus_int32
+	var pulses [320]OpusT_opus_int16 /* MAX_FRAME_LENGTH */
+	decoder := decState
+	control := decControl
+	decode_only_middle = 0
+	ret = SILK_NO_ERROR
+	MS_pred_Q13 = [2]OpusT_opus_int32{}
+	psDec = decoder
+	channel_state = &decoder.Fchannel_state[0]
+	if !(control.FnChannelsInternal == int32(1) || control.FnChannelsInternal == int32(2)) {
+		opusCeltFatal(tls, opusDiagnosticString(6520), opusDiagnosticString(6611), int32(165))
+	}
+	/**********************************/
+	/* Test if first frame in payload */
+	/**********************************/
+	silkDecodeAPIPacketStart(decoder, &control.FnChannelsInternal, newPacketFlag)
+	/* If Mono -> Stereo transition in bitstream: init state of second channel */
+	if control.FnChannelsInternal > decoder.FnChannelsInternal {
+		ret = ret + Opus_silk_init_decoder(tls, &decoder.Fchannel_state[1])
+	}
+	stereo_to_mono = libc.BoolInt32(decControl.FnChannelsInternal == int32(1) && psDec.FnChannelsInternal == int32(2) && decControl.FinternalSampleRate == int32(1000)*channel_state.Ffs_kHz)
+	if decoder.Fchannel_state[0].FnFramesDecoded == 0 {
+		n = 0
+		for {
+			if !(n < control.FnChannelsInternal) {
+				break
+			}
+			if control.FpayloadSize_ms == 0 {
+				/* Assuming packet loss, use 10 ms */
+				decoder.Fchannel_state[n].FnFramesPerPacket = int32(1)
+				decoder.Fchannel_state[n].Fnb_subfr = int32(2)
+			} else {
+				if control.FpayloadSize_ms == int32(10) {
+					decoder.Fchannel_state[n].FnFramesPerPacket = int32(1)
+					decoder.Fchannel_state[n].Fnb_subfr = int32(2)
+				} else {
+					if control.FpayloadSize_ms == int32(20) {
+						decoder.Fchannel_state[n].FnFramesPerPacket = int32(1)
+						decoder.Fchannel_state[n].Fnb_subfr = int32(4)
+					} else {
+						if control.FpayloadSize_ms == int32(40) {
+							decoder.Fchannel_state[n].FnFramesPerPacket = int32(2)
+							decoder.Fchannel_state[n].Fnb_subfr = int32(4)
+						} else {
+							if control.FpayloadSize_ms == int32(60) {
+								decoder.Fchannel_state[n].FnFramesPerPacket = int32(3)
+								decoder.Fchannel_state[n].Fnb_subfr = int32(4)
+							} else {
+								if !(int32(0) != 0) {
+									opusCeltFatal(tls, opusDiagnosticString(1017), opusDiagnosticString(6611), int32(204))
+								}
+								return -int32(203)
+							}
+						}
+					}
+				}
+			}
+			fs_kHz_dec = control.FinternalSampleRate>>int32(10) + int32(1)
+			if fs_kHz_dec != int32(8) && fs_kHz_dec != int32(12) && fs_kHz_dec != int32(16) {
+				if !(int32(0) != 0) {
+					opusCeltFatal(tls, opusDiagnosticString(1017), opusDiagnosticString(6611), int32(210))
+				}
+				return -int32(200)
+			}
+			ret = ret + Opus_silk_decoder_set_fs(tls, &decoder.Fchannel_state[n], fs_kHz_dec, control.FAPI_sampleRate)
+			n = n + 1
+		}
+	}
+	silkDecodeAPIStartStereo(decoder, control)
+	decoder.FnChannelsAPI = control.FnChannelsAPI
+	decoder.FnChannelsInternal = control.FnChannelsInternal
+	if decControl.FAPI_sampleRate > int32(MAX_API_FS_KHZ)*int32(1000) || decControl.FAPI_sampleRate < int32(8000) {
+		ret = -200
+		return ret
+	}
+	if lostFlag != int32(FLAG_PACKET_LOST) && decoder.Fchannel_state[0].FnFramesDecoded == 0 {
+		/* First decoder call for this payload */
+		/* Decode VAD flags and LBRR flag */
+		n = 0
+		for {
+			if !(n < control.FnChannelsInternal) {
+				break
+			}
+			i = 0
+			for {
+				if !(i < decoder.Fchannel_state[n].FnFramesPerPacket) {
+					break
+				}
+				decoder.Fchannel_state[n].FVAD_flags[i] = Opus_ec_dec_bit_logp(tls, psRangeDec, uint32(1))
+				i = i + 1
+			}
+			decoder.Fchannel_state[n].FLBRR_flag = Opus_ec_dec_bit_logp(tls, psRangeDec, uint32(1))
+			n = n + 1
+		}
+		/* Decode LBRR flags */
+		n = 0
+		for {
+			if !(n < control.FnChannelsInternal) {
+				break
+			}
+			silkDecodeAPILBRR(tls, &decoder.Fchannel_state[n], psRangeDec)
+			n = n + 1
+		}
+		if lostFlag == FLAG_DECODE_NORMAL {
+			/* Regular decoding: skip all LBRR data */
+			i = 0
+			for {
+				if !(i < decoder.Fchannel_state[0].FnFramesPerPacket) {
+					break
+				}
+				n = 0
+				for {
+					if !(n < control.FnChannelsInternal) {
+						break
+					}
+					if decoder.Fchannel_state[n].FLBRR_flags[i] != 0 {
+						if control.FnChannelsInternal == int32(2) && n == 0 {
+							Opus_silk_stereo_decode_pred(tls, psRangeDec, &MS_pred_Q13)
+							if decoder.Fchannel_state[1].FLBRR_flags[i] == 0 {
+								Opus_silk_stereo_decode_mid_only(tls, psRangeDec, &decode_only_middle)
+							}
+						}
+						/* Use conditional coding if previous frame available */
+						if i > 0 && decoder.Fchannel_state[n].FLBRR_flags[i-int32(1)] != 0 {
+							condCoding = int32(CODE_CONDITIONALLY)
+						} else {
+							condCoding = CODE_INDEPENDENTLY
+						}
+						Opus_silk_decode_indices(tls, &decoder.Fchannel_state[n], psRangeDec, i, int32(1), condCoding)
+						Opus_silk_decode_pulses(tls, psRangeDec, &pulses[0], int32(decoder.Fchannel_state[n].Findices.FsignalType), int32(decoder.Fchannel_state[n].Findices.FquantOffsetType), decoder.Fchannel_state[n].Fframe_length)
+					}
+					n = n + 1
+				}
+				i = i + 1
+			}
+		}
+	}
+	/* Get MS predictor index */
+	if control.FnChannelsInternal == int32(2) {
+		if lostFlag == FLAG_DECODE_NORMAL || lostFlag == int32(FLAG_DECODE_LBRR) && decoder.Fchannel_state[0].FLBRR_flags[decoder.Fchannel_state[0].FnFramesDecoded] == int32(1) {
+			Opus_silk_stereo_decode_pred(tls, psRangeDec, &MS_pred_Q13)
+			/* For LBRR data, decode mid-only flag only if side-channel's LBRR flag is false */
+			if lostFlag == FLAG_DECODE_NORMAL && decoder.Fchannel_state[1].FVAD_flags[decoder.Fchannel_state[0].FnFramesDecoded] == 0 || lostFlag == int32(FLAG_DECODE_LBRR) && decoder.Fchannel_state[1].FLBRR_flags[decoder.Fchannel_state[0].FnFramesDecoded] == 0 {
+				Opus_silk_stereo_decode_mid_only(tls, psRangeDec, &decode_only_middle)
+			} else {
+				decode_only_middle = 0
+			}
+		} else {
+			n = 0
+			for {
+				if !(n < int32(2)) {
+					break
+				}
+				MS_pred_Q13[n] = int32(decoder.FsStereo.Fpred_prev_Q13[n])
+				n = n + 1
+			}
+		}
+	}
+	/* Reset side channel decoder prediction memory for first frame with side coding */
+	if decControl.FnChannelsInternal == int32(2) && decode_only_middle == 0 && psDec.Fprev_decode_only_middle == int32(1) {
+		clear(decoder.Fchannel_state[1].FoutBuf[:])
+		clear(decoder.Fchannel_state[1].FsLPC_Q14_buf[:])
+		decoder.Fchannel_state[1].FlagPrev = int32(100)
+		decoder.Fchannel_state[1].FLastGainIndex = int8(10)
+		decoder.Fchannel_state[1].FprevSignalType = TYPE_NO_VOICE_ACTIVITY
+		decoder.Fchannel_state[1].Ffirst_frame_after_reset = int32(1)
+	}
+	samplesOut1_tmp_storage1 = silkDecodeAPIChannelStorage(control.FnChannelsInternal, channel_state.Fframe_length)
+	samplesOut1_tmp = silkDecodeAPIChannelViews(samplesOut1_tmp_storage1, channel_state.Fframe_length, control.FnChannelsInternal)
+	if lostFlag == FLAG_DECODE_NORMAL {
+		has_side = libc.BoolInt32(!(decode_only_middle != 0))
+	} else {
+		has_side = libc.BoolInt32(!(decoder.Fprev_decode_only_middle != 0) || control.FnChannelsInternal == int32(2) && lostFlag == int32(FLAG_DECODE_LBRR) && decoder.Fchannel_state[1].FLBRR_flags[decoder.Fchannel_state[1].FnFramesDecoded] == int32(1))
+	}
+	decoder.Fchannel_state[0].FsPLC.Fenable_deep_plc = control.Fenable_deep_plc
+	/* Call decoder for one frame */
+	n = 0
+	for {
+		if !(n < control.FnChannelsInternal) {
+			break
+		}
+		if n == 0 || has_side != 0 {
+			FrameIndex = channel_state.FnFramesDecoded - n
+			/* Use independent coding if no previous frame available */
+			if FrameIndex <= 0 {
+				condCoding1 = CODE_INDEPENDENTLY
+			} else {
+				if lostFlag == int32(FLAG_DECODE_LBRR) {
+					if decoder.Fchannel_state[n].FLBRR_flags[FrameIndex-int32(1)] != 0 {
+						v51 = int32(CODE_CONDITIONALLY)
+					} else {
+						v51 = CODE_INDEPENDENTLY
+					}
+					condCoding1 = v51
+				} else {
+					if n > 0 && psDec.Fprev_decode_only_middle != 0 {
+						/* If we skipped a side frame in this packet, we don't
+						   need LTP scaling; the LTP state is well-defined. */
+						condCoding1 = int32(CODE_INDEPENDENTLY_NO_LTP_SCALING)
+					} else {
+						condCoding1 = int32(CODE_CONDITIONALLY)
+					}
+				}
+			}
+			ret = ret + silk_decode_frame(tls, &decoder.Fchannel_state[n], psRangeDec, &samplesOut1_tmp[n][2], &nSamplesOutDec, lostFlag, condCoding1, arch)
+		} else {
+			clear(samplesOut1_tmp[n][2 : 2+nSamplesOutDec])
+		}
+		decoder.Fchannel_state[n].FnFramesDecoded++
+		n = n + 1
+	}
+	if control.FnChannelsAPI == int32(2) && control.FnChannelsInternal == int32(2) {
+		/* Convert Mid/Side to Left/Right */
+		Opus_silk_stereo_MS_to_LR(tls, &decoder.FsStereo, unsafe.SliceData(samplesOut1_tmp[0]), unsafe.SliceData(samplesOut1_tmp[1]), &MS_pred_Q13, decoder.Fchannel_state[0].Ffs_kHz, nSamplesOutDec)
+	} else {
+		/* Buffering */
+		silkDecodeAPIMonoHistory(&decoder.FsStereo, samplesOut1_tmp[0], nSamplesOutDec)
+	}
+	/* Number of output samples */
+	silkDecodeAPICount(decoder, control, nSamplesOut, nSamplesOutDec)
+	/* Resampling output is shared sequentially across channel passes. */
+	samplesOut2_tmp = make([]int16, *nSamplesOut)
+	resample_out_ptr = samplesOut2_tmp
+	n = 0
+	for {
+		if decControl.FnChannelsAPI < decControl.FnChannelsInternal {
+			v51 = decControl.FnChannelsAPI
+		} else {
+			v51 = decControl.FnChannelsInternal
+		}
+		if !(n < v51) {
+			break
+		}
+		/* Resample decoded signal to API_sampleRate */
+		ret = ret + silkDecodeAPIResample(tls, &decoder.Fchannel_state[n].Fresampler_state, resample_out_ptr, samplesOut1_tmp[n], nSamplesOutDec)
+		/* Interleave if stereo output and stereo stream */
+		if control.FnChannelsAPI == 2 {
+			silkDecodeAPIOutput(samplesOut, unsafe.SliceData(resample_out_ptr), nSamplesOut, n, 2)
+		} else {
+			silkDecodeAPIOutput(samplesOut, unsafe.SliceData(resample_out_ptr), nSamplesOut, 0, 1)
+		}
+		n = n + 1
+	}
+	/* Create two channel output from mono stream */
+	if decControl.FnChannelsAPI == int32(2) && decControl.FnChannelsInternal == int32(1) {
+		if stereo_to_mono != 0 {
+			/* Resample right channel for newly collapsed stereo just in case
+			   we weren't doing collapsing when switching to mono */
+			ret = ret + silkDecodeAPIResample(tls, &decoder.Fchannel_state[1].Fresampler_state, resample_out_ptr, samplesOut1_tmp[0], nSamplesOutDec)
+			silkDecodeAPIOutput(samplesOut, unsafe.SliceData(resample_out_ptr), nSamplesOut, 1, 2)
+		} else {
+			silkDecodeAPIDuplicate(samplesOut, nSamplesOut)
+		}
+	}
+	/* Export pitch lag, measured at 48 kHz sampling rate */
+	if channel_state.FprevSignalType == int32(TYPE_VOICED) {
+		mult_tab = [3]int32{
+			0: int32(6),
+			1: int32(4),
+			2: int32(3),
+		}
+		decControl.FprevPitchLag = channel_state.FlagPrev * mult_tab[(channel_state.Ffs_kHz-int32(8))>>int32(2)]
+	} else {
+		decControl.FprevPitchLag = 0
+	}
+	if lostFlag == int32(FLAG_PACKET_LOST) {
+		/* On packet loss, remove the gain clamping to prevent having the energy "bounce back"
+		   if we lose packets when the energy is going down */
+		i = 0
+		for {
+			if !(i < psDec.FnChannelsInternal) {
+				break
+			}
+			decoder.Fchannel_state[i].FLastGainIndex = int8(10)
+			i = i + 1
+		}
+	} else {
+		psDec.Fprev_decode_only_middle = decode_only_middle
+	}
+	return ret
+}
+
+const CELT_SIG_SCALE10 = "32768.f"
+
+// C documentation
+//
+//	/* Gain scalar quantization with hysteresis, uniform on log scale */

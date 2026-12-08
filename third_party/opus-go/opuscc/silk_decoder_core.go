@@ -1,0 +1,523 @@
+// Code generated for linux/amd64 by 'ccgo --package-name opuscc --prefix-external Opus_ --prefix-typename OpusT_ -o opuscc/libopus.go -I .. -I ../include -I ../src -I ../celt -I ../silk -include config_ccgo.h -DOPUS_BUILD -DOPUS_DISABLE_INTRINSICS -DNONTHREADSAFE_PSEUDOSTACK -UVAR_ARRAYS -UUSE_ALLOCA -U__SSE__ -U__SSE2__ -U__SSE3__ -U__SSSE3__ -U__AVX__ -U__AVX2__ -std=c99 -O2 -fno-builtin -ignore-asm-errors -ignore-vector-functions ../src/opus.c ../src/opus_decoder.c ../src/opus_multistream.c ../src/opus_multistream_decoder.c ../src/mapping_matrix.c ../src/opus_projection_decoder.c ../src/extensions.c ../celt/celt.c ../celt/celt_lpc.c ../celt/kiss_fft.c ../celt/mathops.c ../celt/entdec.c ../celt/cwrs.c ../celt/celt_decoder.c ../celt/pitch.c ../celt/entenc.c ../celt/quant_bands.c ../celt/modes.c ../celt/vq.c ../celt/rate.c ../celt/entcode.c ../celt/bands.c ../celt/mdct.c ../celt/mini_kfft.c ../celt/laplace.c ../silk/CNG.c ../silk/code_signs.c ../silk/init_decoder.c ../silk/decode_core.c ../silk/decode_frame.c ../silk/decode_parameters.c ../silk/decode_indices.c ../silk/decode_pulses.c ../silk/decoder_set_fs.c ../silk/dec_API.c ../silk/gain_quant.c ../silk/interpolate.c ../silk/LP_variable_cutoff.c ../silk/NLSF_decode.c ../silk/PLC.c ../silk/shell_coder.c ../silk/tables_gain.c ../silk/tables_LTP.c ../silk/tables_NLSF_CB_NB_MB.c ../silk/tables_NLSF_CB_WB.c ../silk/tables_other.c ../silk/tables_pitch_lag.c ../silk/tables_pulses_per_block.c ../silk/VAD.c ../silk/NLSF_VQ.c ../silk/NLSF_unpack.c ../silk/NLSF_del_dec_quant.c ../silk/stereo_MS_to_LR.c ../silk/ana_filt_bank_1.c ../silk/biquad_alt.c ../silk/bwexpander_32.c ../silk/bwexpander.c ../silk/debug.c ../silk/decode_pitch.c ../silk/inner_prod_aligned.c ../silk/lin2log.c ../silk/log2lin.c ../silk/LPC_analysis_filter.c ../silk/LPC_inv_pred_gain.c ../silk/LPC_fit.c ../silk/table_LSF_cos.c ../silk/NLSF2A.c ../silk/NLSF_stabilize.c ../silk/NLSF_VQ_weights_laroia.c ../silk/pitch_est_tables.c ../silk/resampler.c ../silk/resampler_down2_3.c ../silk/resampler_down2.c ../silk/resampler_private_AR2.c ../silk/resampler_private_down_FIR.c ../silk/resampler_private_IIR_FIR.c ../silk/resampler_private_up2_HQ.c ../silk/resampler_rom.c ../silk/sigm_Q15.c ../silk/sort.c ../silk/sum_sqr_shift.c ../silk/stereo_decode_pred.c', DO NOT EDIT.
+
+package opuscc
+
+import (
+	"reflect"
+	"unsafe"
+
+	libc "github.com/kazzmir/opus-go/libcshim"
+)
+
+var _ reflect.Type
+
+func Opus_silk_reset_decoder(tls *libc.TLS, dec *OpusT_silk_decoder_state) int32 {
+	// This build has no pre-reset OSCE fields; reset starts at prev_gain_Q16.
+	*dec = OpusT_silk_decoder_state{}
+	dec.Ffirst_frame_after_reset = 1
+	dec.Fprev_gain_Q16 = 65536
+	// The translated decoder uses the scalar implementation (arch == 0).
+	Opus_silk_CNG_Reset(tls, dec)
+	Opus_silk_PLC_Reset(tls, dec)
+	return 0
+}
+
+// C documentation
+//
+//	/************************/
+//	/* Init Decoder State   */
+//	/************************/
+func Opus_silk_init_decoder(tls *libc.TLS, dec *OpusT_silk_decoder_state) int32 {
+	return Opus_silk_reset_decoder(tls, dec)
+}
+
+func silkDecodeCoreResidual(excitation, prediction int32) int32 {
+	return int32(uint32(excitation) + (uint32(prediction) << 1))
+}
+func silkDecodeCorePCMStore(pcm []int16, index, sample, gain int32) {
+	pcm[index] = silkDecodeCorePCM(sample, gain)
+}
+func silkDecodeCorePCM(sample, gain int32) int16 {
+	scaled := int32(int64(sample) * int64(gain) >> 16)
+	rounded := ((scaled >> 7) + 1) >> 1
+	return int16(min(max(rounded, -32768), 32767))
+}
+
+func silkDecodeCoreLTPWhiten(history []int32, samples []int16, bufferIndex, memoryLength, lag, gain int32) {
+	for i := int32(0); i < lag+LTP_ORDER/2; i++ {
+		history[bufferIndex-i-1] = int32(int64(gain) * int64(samples[memoryLength-i-1]) >> 16)
+	}
+}
+func silkDecodeCoreLTPScale(history []int32, bufferIndex, lag, gain int32) {
+	for i := int32(0); i < lag+LTP_ORDER/2; i++ {
+		index := bufferIndex - i - 1
+		history[index] = int32(int64(gain) * int64(history[index]) >> 16)
+	}
+}
+func silkDecodeCoreLTPPrediction(history []int32, index int32, b *[LTP_ORDER]int16) int32 {
+	prediction := int32(2)
+	for j := int32(0); j < LTP_ORDER; j++ {
+		prediction = int32(int64(prediction) + (int64(history[index-j]) * int64(b[j]) >> 16))
+	}
+	return prediction
+}
+
+func silkDecodeCoreWhiten(tls *libc.TLS, decoder *OpusT_silk_decoder_state, samples []int16, a *[MAX_LPC_ORDER]int16, start, k, arch int32) {
+	Opus_silk_LPC_analysis_filter(tls, unsafe.SliceData(samples[start:]), &decoder.FoutBuf[start+k*decoder.Fsubfr_length], &a[0], decoder.Fltp_mem_length-start, decoder.FLPC_order, arch)
+}
+
+func silkDecodeCoreExcitation(decoder *OpusT_silk_decoder_state, pulses *int16, offset int32) int32 {
+	samples := unsafe.Slice(pulses, decoder.Fframe_length)
+	seed := int32(decoder.Findices.FSeed)
+	for i := int32(0); i < decoder.Fframe_length; i++ {
+		seed = int32(uint32(RAND_INCREMENT) + uint32(seed)*uint32(RAND_MULTIPLIER))
+		decoder.Fexc_Q14[i] = int32(uint32(int32(samples[i])) << 14)
+		if decoder.Fexc_Q14[i] > 0 {
+			decoder.Fexc_Q14[i] -= QUANT_LEVEL_ADJUST_Q10 << 4
+		} else if decoder.Fexc_Q14[i] < 0 {
+			decoder.Fexc_Q14[i] += QUANT_LEVEL_ADJUST_Q10 << 4
+		}
+		decoder.Fexc_Q14[i] += int32(uint32(offset) << 4)
+		if seed < 0 {
+			decoder.Fexc_Q14[i] = -decoder.Fexc_Q14[i]
+		}
+		seed = int32(uint32(seed) + uint32(int32(samples[i])))
+	}
+	return seed
+}
+
+// A remains live for rewhitening; the LPC kernel uses the order-sized snapshot.
+func silkDecodeCoreCoefficients(decoder *OpusT_silk_decoder_state, control *OpusT_silk_decoder_control, k int32, snapshot *[MAX_LPC_ORDER]int16) (*[MAX_LPC_ORDER]int16, *[LTP_ORDER]int16) {
+	a := &control.FPredCoef_Q12[k>>1]
+	copy(snapshot[:decoder.FLPC_order], a[:decoder.FLPC_order])
+	b := (*[LTP_ORDER]int16)(control.FLTPCoef_Q14[k*LTP_ORDER : (k+1)*LTP_ORDER])
+	return a, b
+}
+
+// Preserve the coefficient clear, center-tap store, then live lag load/store.
+func silkDecodeCoreTransition(decoder *OpusT_silk_decoder_state, control *OpusT_silk_decoder_control, k int32) bool {
+	if decoder.FlossCnt != 0 && decoder.FprevSignalType == TYPE_VOICED && decoder.Findices.FsignalType != TYPE_VOICED && k < MAX_NB_SUBFR/2 {
+		coefficients := control.FLTPCoef_Q14[k*LTP_ORDER : (k+1)*LTP_ORDER]
+		clear(coefficients)
+		coefficients[LTP_ORDER/2] = 4096
+		control.FpitchL[k] = decoder.FlagPrev
+		return true
+	}
+	return false
+}
+
+// Stage the already decoded first two subframes before rewhitening at k=2.
+func silkDecodeCoreHistory(decoder *OpusT_silk_decoder_state, frame *int16) {
+	count := 2 * decoder.Fsubfr_length
+	copy(decoder.FoutBuf[decoder.Fltp_mem_length:decoder.Fltp_mem_length+count], unsafe.Slice(frame, count))
+}
+
+const silk_int16_MAX3 = 32767
+
+// C documentation
+//
+//	/**********************************************************/
+//	/* Core decoder. Performs inverse NSQ operation LTP + LPC */
+//	/**********************************************************/
+//
+// Fully typed active core with four Go-owned scratch arrays. TLS is only passed
+// to scalar helpers/assertions; no pseudostack cursor is consumed or restored.
+func silk_decode_core(tls *libc.TLS, psDec *OpusT_silk_decoder_state, psDecCtrl *OpusT_silk_decoder_control, xq *int16, pulses *int16, arch int32) {
+	var A_Q12 *[MAX_LPC_ORDER]int16
+	var B_Q14 *[LTP_ORDER]int16
+	var sLTP []int16
+	var sLTP_Q15 []int32
+	var pred_lag_ptr int32 // Numeric index, not an address.
+	var pexc_Q14, pres_Q14, res_Q14 []int32
+	var pxq []int16
+	var sLPC_Q14 []int32
+	var Gain_Q10, LPC_pred_Q10, LTP_pred_Q13, a32_nrm, b32_inv, b32_inv1, b32_nrm, b32_nrm1, err_Q32, gain_adj_Q16, inv_gain_Q31, offset_Q10, rand_seed, result, result1, v103, v106, v107, v110, v117, v118, v121 OpusT_opus_int32
+	var NLSF_interpolation_flag, a_headrm, b_headrm, b_headrm1, i, k, lag, lshift, lshift1, sLTP_buf_idx, signalType, start_idx, v104, v105, v109, v112, v113, v114, v115, v116, v119, v120, v124, v125, v129 int32
+	var A_Q12_tmp [MAX_LPC_ORDER]OpusT_opus_int16
+	decoder := psDec
+	control := psDecCtrl
+	_ = rand_seed
+	lag = 0
+	_ = decoder.Fprev_gain_Q16 != 0
+	sLTP = make([]int16, decoder.Fltp_mem_length)
+	sLTP_Q15 = make([]int32, decoder.Fltp_mem_length+decoder.Fframe_length)
+	res_Q14 = make([]int32, decoder.Fsubfr_length)
+	sLPC_Q14 = make([]int32, decoder.Fsubfr_length+MAX_LPC_ORDER)
+	offset_Q10 = int32(Opus_silk_Quantization_Offsets_Q10[decoder.Findices.FsignalType>>1][decoder.Findices.FquantOffsetType])
+	if int32(psDec.Findices.FNLSFInterpCoef_Q2) < int32(1)<<int32(2) {
+		NLSF_interpolation_flag = int32(1)
+	} else {
+		NLSF_interpolation_flag = 0
+	}
+	/* Decode excitation; pulse is reloaded after the aliased excitation stores. */
+	rand_seed = silkDecodeCoreExcitation(decoder, pulses, offset_Q10)
+	/* Copy LPC state */
+	copy(sLPC_Q14[:MAX_LPC_ORDER], decoder.FsLPC_Q14_buf[:])
+	pexc_Q14 = decoder.Fexc_Q14[:decoder.Fframe_length]
+	pxq = unsafe.Slice(xq, decoder.Fframe_length)
+	sLTP_buf_idx = psDec.Fltp_mem_length
+	/* Loop over subframes */
+	k = 0
+	for {
+		if !(k < psDec.Fnb_subfr) {
+			break
+		}
+		pres_Q14 = res_Q14
+		/* Preload only LPC_order coefficients; rewhitening still uses live A. */
+		A_Q12, B_Q14 = silkDecodeCoreCoefficients(decoder, control, k, &A_Q12_tmp)
+		signalType = int32(psDec.Findices.FsignalType)
+		Gain_Q10 = control.FGains_Q16[k] >> int32(6)
+		v103 = control.FGains_Q16[k]
+		v104 = int32(47)
+		_ = v103 != int32(0)
+		_ = v104 > int32(0)
+		if v103 > 0 {
+			v105 = v103
+		} else {
+			v105 = -v103
+		}
+		v106 = v105
+		if v106 != 0 {
+			v109 = int32(32) - (int32(4)*int32(CHAR_BIT) - libc.X__builtin_clz(tls, uint32(v106)))
+		} else {
+			v109 = int32(32)
+		}
+		v107 = v109
+		b_headrm1 = v107 - int32(1)
+		b32_nrm1 = int32(uint32(v103) << b_headrm1)
+		b32_inv1 = int32(silk_int32_MAX) >> int32(2) / (b32_nrm1 >> int32(16))
+		result1 = int32(uint32(b32_inv1) << int32(16))
+		err_Q32 = int32(uint32(int32(1)<<int32(29)-int32(int64(b32_nrm1)*int64(int16(b32_inv1))>>int32(16))) << int32(3))
+		result1 = int32(int64(result1) + int64(err_Q32)*int64(b32_inv1)>>int32(16))
+		lshift1 = int32(61) - b_headrm1 - v104
+		if lshift1 <= int32(0) {
+			if int32(-2147483648)>>-lshift1 > int32(silk_int32_MAX)>>-lshift1 {
+				if result1 > int32(-2147483648)>>-lshift1 {
+					v113 = int32(-2147483648) >> -lshift1
+				} else {
+					if result1 < int32(silk_int32_MAX)>>-lshift1 {
+						v114 = int32(silk_int32_MAX) >> -lshift1
+					} else {
+						v114 = result1
+					}
+					v113 = v114
+				}
+				v112 = v113
+			} else {
+				if result1 > int32(silk_int32_MAX)>>-lshift1 {
+					v115 = int32(silk_int32_MAX) >> -lshift1
+				} else {
+					if result1 < int32(-2147483648)>>-lshift1 {
+						v116 = int32(-2147483648) >> -lshift1
+					} else {
+						v116 = result1
+					}
+					v115 = v116
+				}
+				v112 = v115
+			}
+			v110 = int32(uint32(v112) << -lshift1)
+			goto _111
+		} else {
+			if lshift1 < int32(32) {
+				v110 = result1 >> lshift1
+				goto _111
+			} else {
+				v110 = 0
+				goto _111
+			}
+		}
+	_111:
+		inv_gain_Q31 = v110
+		/* Calculate gain adjustment factor */
+		if control.FGains_Q16[k] != decoder.Fprev_gain_Q16 {
+			v103 = decoder.Fprev_gain_Q16
+			v106 = control.FGains_Q16[k]
+			v104 = int32(16)
+			_ = v106 != int32(0)
+			_ = v104 >= int32(0)
+			if v103 > 0 {
+				v105 = v103
+			} else {
+				v105 = -v103
+			}
+			v107 = v105
+			if v107 != 0 {
+				v109 = int32(32) - (int32(4)*int32(CHAR_BIT) - libc.X__builtin_clz(tls, uint32(v107)))
+			} else {
+				v109 = int32(32)
+			}
+			v110 = v109
+			a_headrm = v110 - int32(1)
+			a32_nrm = int32(uint32(v103) << a_headrm)
+			if v106 > 0 {
+				v112 = v106
+			} else {
+				v112 = -v106
+			}
+			v117 = v112
+			if v117 != 0 {
+				v113 = int32(32) - (int32(4)*int32(CHAR_BIT) - libc.X__builtin_clz(tls, uint32(v117)))
+			} else {
+				v113 = int32(32)
+			}
+			v118 = v113
+			b_headrm = v118 - int32(1)
+			b32_nrm = int32(uint32(v106) << b_headrm)
+			b32_inv = int32(silk_int32_MAX) >> int32(2) / (b32_nrm >> int32(16))
+			result = int32(int64(a32_nrm) * int64(int16(b32_inv)) >> int32(16))
+			a32_nrm = int32(uint32(a32_nrm) - uint32(int32(uint32(int32(int64(b32_nrm)*int64(result)>>int32(32)))<<int32(3))))
+			result = int32(int64(result) + int64(a32_nrm)*int64(int16(b32_inv))>>int32(16))
+			lshift = int32(29) + a_headrm - b_headrm - v104
+			if lshift < int32(0) {
+				if int32(-2147483648)>>-lshift > int32(silk_int32_MAX)>>-lshift {
+					if result > int32(-2147483648)>>-lshift {
+						v115 = int32(-2147483648) >> -lshift
+					} else {
+						if result < int32(silk_int32_MAX)>>-lshift {
+							v116 = int32(silk_int32_MAX) >> -lshift
+						} else {
+							v116 = result
+						}
+						v115 = v116
+					}
+					v114 = v115
+				} else {
+					if result > int32(silk_int32_MAX)>>-lshift {
+						v119 = int32(silk_int32_MAX) >> -lshift
+					} else {
+						if result < int32(-2147483648)>>-lshift {
+							v120 = int32(-2147483648) >> -lshift
+						} else {
+							v120 = result
+						}
+						v119 = v120
+					}
+					v114 = v119
+				}
+				v121 = int32(uint32(v114) << -lshift)
+				goto _131
+			} else {
+				if lshift < int32(32) {
+					v121 = result >> lshift
+					goto _131
+				} else {
+					v121 = 0
+					goto _131
+				}
+			}
+		_131:
+			gain_adj_Q16 = v121
+			/* Scale short term state */
+			i = 0
+			for {
+				if !(i < int32(MAX_LPC_ORDER)) {
+					break
+				}
+				sLPC_Q14[i] = int32(int64(gain_adj_Q16) * int64(sLPC_Q14[i]) >> 16)
+				i = i + 1
+			}
+		} else {
+			gain_adj_Q16 = int32(1) << int32(16)
+		}
+		/* Save inv_gain */
+		_ = inv_gain_Q31 != int32(0)
+		decoder.Fprev_gain_Q16 = control.FGains_Q16[k]
+		/* Avoid abrupt transition from voiced PLC to unvoiced normal decoding */
+		if silkDecodeCoreTransition(decoder, control, k) {
+			signalType = TYPE_VOICED
+		}
+		if signalType == int32(TYPE_VOICED) {
+			/* Voiced */
+			lag = control.FpitchL[k]
+			/* Re-whitening */
+			if k == 0 || k == int32(2) && NLSF_interpolation_flag != 0 {
+				/* Rewhiten with new A coefs */
+				start_idx = psDec.Fltp_mem_length - lag - psDec.FLPC_order - int32(LTP_ORDER)/int32(2)
+				if !(start_idx > int32(0)) {
+					opusCeltFatal(tls, opusDiagnosticString(5866), opusDiagnosticString(5844), int32(150))
+				}
+				if k == int32(2) {
+					silkDecodeCoreHistory(decoder, xq)
+				}
+				silkDecodeCoreWhiten(tls, decoder, sLTP, A_Q12, start_idx, k, arch)
+				/* After rewhitening the LTP state is unscaled */
+				if k == 0 {
+					/* Do LTP downscaling to reduce inter-packet dependency */
+					inv_gain_Q31 = int32(uint32(int32(int64(inv_gain_Q31)*int64(int16(psDecCtrl.FLTP_scale_Q14))>>int32(16))) << int32(2))
+				}
+				silkDecodeCoreLTPWhiten(sLTP_Q15, sLTP, sLTP_buf_idx, decoder.Fltp_mem_length, lag, inv_gain_Q31)
+			} else {
+				/* Update LTP state when Gain changes */
+				if gain_adj_Q16 != int32(1)<<int32(16) {
+					silkDecodeCoreLTPScale(sLTP_Q15, sLTP_buf_idx, lag, gain_adj_Q16)
+				}
+			}
+		}
+		/* Long-term prediction */
+		if signalType == int32(TYPE_VOICED) {
+			/* Set up pointer */
+			pred_lag_ptr = sLTP_buf_idx - lag + LTP_ORDER/2
+			i = 0
+			for {
+				if !(i < psDec.Fsubfr_length) {
+					break
+				}
+				/* Unrolled loop */
+				/* Avoids introducing a bias because silk_SMLAWB() always rounds to -inf */
+				LTP_pred_Q13 = silkDecodeCoreLTPPrediction(sLTP_Q15, pred_lag_ptr, B_Q14)
+				pred_lag_ptr++
+				/* Generate LPC excitation */
+				pres_Q14[i] = silkDecodeCoreResidual(pexc_Q14[i], LTP_pred_Q13)
+				/* Update states */
+				sLTP_Q15[sLTP_buf_idx] = int32(uint32(pres_Q14[i]) << 1)
+				sLTP_buf_idx = sLTP_buf_idx + 1
+				i = i + 1
+			}
+		} else {
+			pres_Q14 = pexc_Q14
+		}
+		i = 0
+		for {
+			if !(i < psDec.Fsubfr_length) {
+				break
+			}
+			/* Short-term prediction */
+			if !(psDec.FLPC_order == int32(10) || psDec.FLPC_order == int32(16)) {
+				opusCeltFatal(tls, opusDiagnosticString(5777), opusDiagnosticString(5844), int32(205))
+			}
+			/* Avoids introducing a bias because silk_SMLAWB() always rounds to -inf */
+			LPC_pred_Q10 = psDec.FLPC_order >> int32(1)
+			LPC_pred_Q10 = int32(int64(LPC_pred_Q10) + int64(sLPC_Q14[MAX_LPC_ORDER+i-1])*int64(A_Q12_tmp[0])>>int32(16))
+			LPC_pred_Q10 = int32(int64(LPC_pred_Q10) + int64(sLPC_Q14[MAX_LPC_ORDER+i-2])*int64(A_Q12_tmp[int32(1)])>>int32(16))
+			LPC_pred_Q10 = int32(int64(LPC_pred_Q10) + int64(sLPC_Q14[MAX_LPC_ORDER+i-3])*int64(A_Q12_tmp[int32(2)])>>int32(16))
+			LPC_pred_Q10 = int32(int64(LPC_pred_Q10) + int64(sLPC_Q14[MAX_LPC_ORDER+i-4])*int64(A_Q12_tmp[int32(3)])>>int32(16))
+			LPC_pred_Q10 = int32(int64(LPC_pred_Q10) + int64(sLPC_Q14[MAX_LPC_ORDER+i-5])*int64(A_Q12_tmp[int32(4)])>>int32(16))
+			LPC_pred_Q10 = int32(int64(LPC_pred_Q10) + int64(sLPC_Q14[MAX_LPC_ORDER+i-6])*int64(A_Q12_tmp[int32(5)])>>int32(16))
+			LPC_pred_Q10 = int32(int64(LPC_pred_Q10) + int64(sLPC_Q14[MAX_LPC_ORDER+i-7])*int64(A_Q12_tmp[int32(6)])>>int32(16))
+			LPC_pred_Q10 = int32(int64(LPC_pred_Q10) + int64(sLPC_Q14[MAX_LPC_ORDER+i-8])*int64(A_Q12_tmp[int32(7)])>>int32(16))
+			LPC_pred_Q10 = int32(int64(LPC_pred_Q10) + int64(sLPC_Q14[MAX_LPC_ORDER+i-9])*int64(A_Q12_tmp[int32(8)])>>int32(16))
+			LPC_pred_Q10 = int32(int64(LPC_pred_Q10) + int64(sLPC_Q14[MAX_LPC_ORDER+i-10])*int64(A_Q12_tmp[int32(9)])>>int32(16))
+			if psDec.FLPC_order == int32(16) {
+				LPC_pred_Q10 = int32(int64(LPC_pred_Q10) + int64(sLPC_Q14[MAX_LPC_ORDER+i-11])*int64(A_Q12_tmp[int32(10)])>>int32(16))
+				LPC_pred_Q10 = int32(int64(LPC_pred_Q10) + int64(sLPC_Q14[MAX_LPC_ORDER+i-12])*int64(A_Q12_tmp[int32(11)])>>int32(16))
+				LPC_pred_Q10 = int32(int64(LPC_pred_Q10) + int64(sLPC_Q14[MAX_LPC_ORDER+i-13])*int64(A_Q12_tmp[int32(12)])>>int32(16))
+				LPC_pred_Q10 = int32(int64(LPC_pred_Q10) + int64(sLPC_Q14[MAX_LPC_ORDER+i-14])*int64(A_Q12_tmp[int32(13)])>>int32(16))
+				LPC_pred_Q10 = int32(int64(LPC_pred_Q10) + int64(sLPC_Q14[MAX_LPC_ORDER+i-15])*int64(A_Q12_tmp[int32(14)])>>int32(16))
+				LPC_pred_Q10 = int32(int64(LPC_pred_Q10) + int64(sLPC_Q14[MAX_LPC_ORDER+i-16])*int64(A_Q12_tmp[int32(15)])>>int32(16))
+			}
+			/* Add prediction to LPC excitation */
+			if LPC_pred_Q10 > int32(silk_int32_MAX)>>int32(4) {
+				v105 = int32(silk_int32_MAX) >> int32(4)
+			} else {
+				if LPC_pred_Q10 < int32(-2147483648)>>int32(4) {
+					v109 = int32(-2147483648) >> int32(4)
+				} else {
+					v109 = LPC_pred_Q10
+				}
+				v105 = v109
+			}
+			if (uint32(pres_Q14[i])+uint32(int32(uint32(v105)<<int32(4))))&uint32(0x80000000) == uint32(0) {
+				if LPC_pred_Q10 > int32(silk_int32_MAX)>>int32(4) {
+					v113 = int32(silk_int32_MAX) >> int32(4)
+				} else {
+					if LPC_pred_Q10 < int32(-2147483648)>>int32(4) {
+						v114 = int32(-2147483648) >> int32(4)
+					} else {
+						v114 = LPC_pred_Q10
+					}
+					v113 = v114
+				}
+				if uint32(pres_Q14[i]&int32(uint32(v113)<<int32(4)))&uint32(0x80000000) != uint32(0) {
+					v112 = int32(-2147483648)
+				} else {
+					if LPC_pred_Q10 > int32(silk_int32_MAX)>>int32(4) {
+						v115 = int32(silk_int32_MAX) >> int32(4)
+					} else {
+						if LPC_pred_Q10 < int32(-2147483648)>>int32(4) {
+							v116 = int32(-2147483648) >> int32(4)
+						} else {
+							v116 = LPC_pred_Q10
+						}
+						v115 = v116
+					}
+					v112 = pres_Q14[i] + int32(uint32(v115)<<int32(4))
+				}
+				v104 = v112
+			} else {
+				if LPC_pred_Q10 > int32(silk_int32_MAX)>>int32(4) {
+					v120 = int32(silk_int32_MAX) >> int32(4)
+				} else {
+					if LPC_pred_Q10 < int32(-2147483648)>>int32(4) {
+						v124 = int32(-2147483648) >> int32(4)
+					} else {
+						v124 = LPC_pred_Q10
+					}
+					v120 = v124
+				}
+				if uint32(pres_Q14[i]|int32(uint32(v120)<<int32(4)))&uint32(0x80000000) == uint32(0) {
+					v119 = int32(silk_int32_MAX)
+				} else {
+					if LPC_pred_Q10 > int32(silk_int32_MAX)>>int32(4) {
+						v125 = int32(silk_int32_MAX) >> int32(4)
+					} else {
+						if LPC_pred_Q10 < int32(-2147483648)>>int32(4) {
+							v129 = int32(-2147483648) >> int32(4)
+						} else {
+							v129 = LPC_pred_Q10
+						}
+						v125 = v129
+					}
+					v119 = pres_Q14[i] + int32(uint32(v125)<<int32(4))
+				}
+				v104 = v119
+			}
+			sLPC_Q14[MAX_LPC_ORDER+i] = v104
+			/* Scale with gain: narrow SMULWW before rounding/saturation. */
+			silkDecodeCorePCMStore(pxq, i, sLPC_Q14[MAX_LPC_ORDER+i], Gain_Q10)
+			i = i + 1
+		}
+		/* Update LPC filter state */
+		copy(sLPC_Q14[:MAX_LPC_ORDER], sLPC_Q14[decoder.Fsubfr_length:decoder.Fsubfr_length+MAX_LPC_ORDER])
+		pexc_Q14 = pexc_Q14[decoder.Fsubfr_length:]
+		pxq = pxq[decoder.Fsubfr_length:]
+		k = k + 1
+	}
+	/* Save LPC state */
+	copy(decoder.FsLPC_Q14_buf[:], sLPC_Q14[:MAX_LPC_ORDER])
+}
+
+const silk_int16_MAX4 = 0x7FFF
+
+/***********************************************************************
+Copyright (c) 2006-2011, Skype Limited. All rights reserved.
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+- Redistributions of source code must retain the above copyright notice,
+this list of conditions and the following disclaimer.
+- Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
+- Neither the name of Internet Society, IETF or IETF Trust, nor the
+names of specific contributors, may be used to endorse or promote
+products derived from this software without specific prior written
+permission.
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+***********************************************************************/
+
+// C documentation
+//
+//	/****************/
+//	/* Decode frame */
+//	/****************/

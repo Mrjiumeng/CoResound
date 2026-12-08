@@ -1,0 +1,792 @@
+// Code generated for linux/amd64 by 'ccgo --package-name opuscc --prefix-external Opus_ --prefix-typename OpusT_ -o opuscc/libopus.go -I .. -I ../include -I ../src -I ../celt -I ../silk -include config_ccgo.h -DOPUS_BUILD -DOPUS_DISABLE_INTRINSICS -DNONTHREADSAFE_PSEUDOSTACK -UVAR_ARRAYS -UUSE_ALLOCA -U__SSE__ -U__SSE2__ -U__SSE3__ -U__SSSE3__ -U__AVX__ -U__AVX2__ -std=c99 -O2 -fno-builtin -ignore-asm-errors -ignore-vector-functions ../src/opus.c ../src/opus_decoder.c ../src/opus_multistream.c ../src/opus_multistream_decoder.c ../src/mapping_matrix.c ../src/opus_projection_decoder.c ../src/extensions.c ../celt/celt.c ../celt/celt_lpc.c ../celt/kiss_fft.c ../celt/mathops.c ../celt/entdec.c ../celt/cwrs.c ../celt/celt_decoder.c ../celt/pitch.c ../celt/entenc.c ../celt/quant_bands.c ../celt/modes.c ../celt/vq.c ../celt/rate.c ../celt/entcode.c ../celt/bands.c ../celt/mdct.c ../celt/mini_kfft.c ../celt/laplace.c ../silk/CNG.c ../silk/code_signs.c ../silk/init_decoder.c ../silk/decode_core.c ../silk/decode_frame.c ../silk/decode_parameters.c ../silk/decode_indices.c ../silk/decode_pulses.c ../silk/decoder_set_fs.c ../silk/dec_API.c ../silk/gain_quant.c ../silk/interpolate.c ../silk/LP_variable_cutoff.c ../silk/NLSF_decode.c ../silk/PLC.c ../silk/shell_coder.c ../silk/tables_gain.c ../silk/tables_LTP.c ../silk/tables_NLSF_CB_NB_MB.c ../silk/tables_NLSF_CB_WB.c ../silk/tables_other.c ../silk/tables_pitch_lag.c ../silk/tables_pulses_per_block.c ../silk/VAD.c ../silk/NLSF_VQ.c ../silk/NLSF_unpack.c ../silk/NLSF_del_dec_quant.c ../silk/stereo_MS_to_LR.c ../silk/ana_filt_bank_1.c ../silk/biquad_alt.c ../silk/bwexpander_32.c ../silk/bwexpander.c ../silk/debug.c ../silk/decode_pitch.c ../silk/inner_prod_aligned.c ../silk/lin2log.c ../silk/log2lin.c ../silk/LPC_analysis_filter.c ../silk/LPC_inv_pred_gain.c ../silk/LPC_fit.c ../silk/table_LSF_cos.c ../silk/NLSF2A.c ../silk/NLSF_stabilize.c ../silk/NLSF_VQ_weights_laroia.c ../silk/pitch_est_tables.c ../silk/resampler.c ../silk/resampler_down2_3.c ../silk/resampler_down2.c ../silk/resampler_private_AR2.c ../silk/resampler_private_down_FIR.c ../silk/resampler_private_IIR_FIR.c ../silk/resampler_private_up2_HQ.c ../silk/resampler_rom.c ../silk/sigm_Q15.c ../silk/sort.c ../silk/sum_sqr_shift.c ../silk/stereo_decode_pred.c', DO NOT EDIT.
+
+package opuscc
+
+import (
+	"reflect"
+	"unsafe"
+
+	libc "github.com/kazzmir/opus-go/libcshim"
+)
+
+var _ reflect.Type
+
+func Opus_silk_VAD_Init(tls *libc.TLS, state *OpusT_silk_VAD_state) int32 {
+	*state = OpusT_silk_VAD_state{}
+	for b := range state.FNoiseLevelBias {
+		// Approximate pink-noise levels, as in silk/VAD.c.
+		state.FNoiseLevelBias[b] = max(int32(VAD_NOISE_LEVELS_BIAS)/int32(b+1), 1)
+		state.FNL[b] = 100 * state.FNoiseLevelBias[b]
+		state.Finv_NL[b] = int32(silk_int32_MAX) / state.FNL[b]
+		state.FNrgRatioSmth_Q8[b] = 100 * 256
+	}
+	state.Fcounter = 15
+	return 0
+}
+
+// C documentation
+//
+//	/* Weighting factors for tilt measure */
+var tiltWeights = [4]OpusT_opus_int32{
+	0: int32(30000),
+	1: int32(6000),
+	2: -int32(12000),
+	3: -int32(12000),
+}
+
+// C documentation
+//
+//	/***************************************/
+//	/* Get the speech activity level in Q8 */
+//	/***************************************/
+func Opus_silk_VAD_GetSA_Q8_c(tls *libc.TLS, encoder *OpusT_silk_encoder_state, input *int16) int32 {
+	return silkVADAnalysis(tls, encoder, input)
+}
+
+func silkVADAnalysis(tls *libc.TLS, psEncC *OpusT_silk_encoder_state, pIn *int16) (r1 int32) {
+	var HPstateTmp OpusT_opus_int16
+	var NrgToNoiseRatio_Q8 [4]OpusT_opus_int32
+	var Xnrg [4]OpusT_opus_int32
+	var SA_Q15, SNR_Q7, b1, dec_subframe_length, dec_subframe_offset, decimated_framelength, decimated_framelength1, decimated_framelength2, i, input_tilt, pSNR_dB_Q7, ret, s, v33, v34, v35, v37 int32
+	var X []int16
+	var X_offset [4]int32
+	var frac_Q7, lz, lzeros, smooth_coef_Q16, speech_nrg, sumSquared, x_tmp, y, v43, v44, v46, v47, v48, v51, v53 OpusT_opus_int32
+	var m, r, x OpusT_opus_uint32
+	encoder := psEncC
+	vad := &encoder.FsVAD
+	ret = 0
+	/* Safety checks */
+	_ = true
+	if !(int32(SUB_FRAME_LENGTH_MS)*int32(MAX_NB_SUBFR)*int32(MAX_FS_KHZ) >= psEncC.Fframe_length) {
+		opusCeltFatal(tls, opusDiagnosticString(6796), opusDiagnosticString(6855), int32(104))
+	}
+	if !(psEncC.Fframe_length <= int32(512)) {
+		opusCeltFatal(tls, opusDiagnosticString(6869), opusDiagnosticString(6855), int32(105))
+	}
+	if !(psEncC.Fframe_length == int32(8)*(psEncC.Fframe_length>>int32(3))) {
+		opusCeltFatal(tls, opusDiagnosticString(6915), opusDiagnosticString(6855), int32(106))
+	}
+	/***********************/
+	/* Filter and Decimate */
+	/***********************/
+	decimated_framelength1 = psEncC.Fframe_length >> int32(1)
+	decimated_framelength2 = psEncC.Fframe_length >> int32(2)
+	decimated_framelength = psEncC.Fframe_length >> int32(3)
+	/* Decimate into 4 bands:
+	   0       L      3L       L              3L                             5L
+	           -      --       -              --                             --
+	           8       8       2               4                              4
+	   [0-1 kHz| temp. |1-2 kHz|    2-4 kHz    |            4-8 kHz           |
+	   They're arranged to allow the minimal ( frame_length / 4 ) extra
+	   scratch space during the downsampling process */
+	X_offset[0] = 0
+	X_offset[int32(1)] = decimated_framelength + decimated_framelength2
+	X_offset[int32(2)] = X_offset[int32(1)] + decimated_framelength
+	X_offset[3] = X_offset[2] + decimated_framelength2
+	X = make([]int16, X_offset[3]+decimated_framelength1)
+	/* 0-8 kHz to 0-4 kHz and 4-8 kHz */
+	Opus_silk_ana_filt_bank_1(tls, pIn, &vad.FAnaState, &X[0], &X[X_offset[3]], encoder.Fframe_length)
+	/* 0-4 kHz to 0-2 kHz and 2-4 kHz */
+	Opus_silk_ana_filt_bank_1(tls, &X[0], &vad.FAnaState1, &X[0], &X[X_offset[2]], decimated_framelength1)
+	/* 0-2 kHz to 0-1 kHz and 1-2 kHz */
+	Opus_silk_ana_filt_bank_1(tls, &X[0], &vad.FAnaState2, &X[0], &X[X_offset[1]], decimated_framelength2)
+	/*********************************************/
+	/* HP filter on lowest band (differentiator) */
+	/*********************************************/
+	X[decimated_framelength-1] = int16(int32(X[decimated_framelength-1]) >> 1)
+	HPstateTmp = X[decimated_framelength-1]
+	i = decimated_framelength - int32(1)
+	for {
+		if !(i > 0) {
+			break
+		}
+		X[i-1] = int16(int32(X[i-1]) >> 1)
+		X[i] = int16(int32(X[i]) - int32(X[i-1]))
+		i = i - 1
+	}
+	X[0] = int16(int32(X[0]) - int32(vad.FHPstate))
+	vad.FHPstate = HPstateTmp
+	/*************************************/
+	/* Calculate the energy in each band */
+	/*************************************/
+	b1 = 0
+	for {
+		if !(b1 < int32(VAD_N_BANDS)) {
+			break
+		}
+		/* Find the decimated framelength in the non-uniformly divided bands */
+		v33 = int32(VAD_N_BANDS) - b1
+		v34 = int32(VAD_N_BANDS) - int32(1)
+		if v33 < v34 {
+			v37 = v33
+		} else {
+			v37 = v34
+		}
+		v35 = v37
+		decimated_framelength = psEncC.Fframe_length >> v35
+		/* Split length into subframe lengths */
+		dec_subframe_length = decimated_framelength >> int32(VAD_INTERNAL_SUBFRAMES_LOG2)
+		dec_subframe_offset = 0
+		/* Compute energy per sub-frame */
+		/* initialize with summed energy of last subframe */
+		Xnrg[b1] = vad.FXnrgSubfr[b1]
+		s = 0
+		for {
+			if !(s < int32(1)<<int32(VAD_INTERNAL_SUBFRAMES_LOG2)) {
+				break
+			}
+			sumSquared = 0
+			i = 0
+			for {
+				if !(i < dec_subframe_length) {
+					break
+				}
+				/* The energy will be less than dec_subframe_length * ( silk_int16_MIN / 8 ) ^ 2.            */
+				/* Therefore we can accumulate with no risk of overflow (unless dec_subframe_length > 128)  */
+				x_tmp = int32(X[X_offset[b1]+i+dec_subframe_offset]) >> int32(3)
+				sumSquared = sumSquared + int32(int16(x_tmp))*int32(int16(x_tmp))
+				/* Safety check */
+				_ = sumSquared >= int32(0)
+				i = i + 1
+			}
+			/* Add/saturate summed energy of current subframe */
+			if s < int32(1)<<int32(VAD_INTERNAL_SUBFRAMES_LOG2)-int32(1) {
+				if (uint32(Xnrg[b1])+uint32(sumSquared))&uint32(0x80000000) != 0 {
+					v33 = int32(silk_int32_MAX)
+				} else {
+					v33 = Xnrg[b1] + sumSquared
+				}
+				Xnrg[b1] = v33
+			} else {
+				/* Look-ahead subframe */
+				if (uint32(Xnrg[b1])+uint32(sumSquared>>int32(1)))&uint32(0x80000000) != 0 {
+					v33 = int32(silk_int32_MAX)
+				} else {
+					v33 = Xnrg[b1] + sumSquared>>int32(1)
+				}
+				Xnrg[b1] = v33
+			}
+			dec_subframe_offset = dec_subframe_offset + dec_subframe_length
+			s = s + 1
+		}
+		vad.FXnrgSubfr[b1] = sumSquared
+		b1 = b1 + 1
+	}
+	/********************/
+	/* Noise estimation */
+	/********************/
+	silk_VAD_GetNoiseLevels(tls, &Xnrg, vad)
+	/***********************************************/
+	/* Signal-plus-noise to noise ratio estimation */
+	/***********************************************/
+	sumSquared = 0
+	input_tilt = 0
+	b1 = 0
+	for {
+		if !(b1 < int32(VAD_N_BANDS)) {
+			break
+		}
+		speech_nrg = Xnrg[b1] - vad.FNL[b1]
+		if speech_nrg > 0 {
+			/* Divide, with sufficient resolution */
+			if uint32(Xnrg[b1])&uint32(0xFF800000) == uint32(0) {
+				NrgToNoiseRatio_Q8[b1] = int32(uint32(Xnrg[b1])<<int32(8)) / (vad.FNL[b1] + int32(1))
+			} else {
+				NrgToNoiseRatio_Q8[b1] = Xnrg[b1] / (vad.FNL[b1]>>int32(8) + int32(1))
+			}
+			/* Convert to log domain */
+			SNR_Q7 = Opus_silk_lin2log(tls, NrgToNoiseRatio_Q8[b1]) - int32(8)*int32(128)
+			/* Sum-of-squares */
+			sumSquared = sumSquared + int32(int16(SNR_Q7))*int32(int16(SNR_Q7)) /* Q14 */
+			/* Tilt measure */
+			if speech_nrg < int32(1)<<int32(20) {
+				/* Scale down SNR value for small subband speech energies */
+				v43 = speech_nrg
+				if v43 <= int32(0) {
+					v44 = 0
+					goto _45
+				}
+				v46 = v43
+				v47 = v46
+				if v47 != 0 {
+					v33 = int32(32) - (int32(4)*int32(CHAR_BIT) - libc.X__builtin_clz(tls, uint32(v47)))
+				} else {
+					v33 = int32(32)
+				}
+				v48 = v33
+				lzeros = v48
+				lz = lzeros
+				v51 = v46
+				v34 = int32(24) - lzeros
+				x = uint32(v51)
+				r = uint32(v34)
+				m = uint32(-v34)
+				if v34 == int32(0) {
+					v53 = v51
+					goto _54
+				} else {
+					if v34 < int32(0) {
+						v53 = int32(x<<m | x>>(uint32(32)-m))
+						goto _54
+					} else {
+						v53 = int32(x<<(uint32(32)-r) | x>>r)
+						goto _54
+					}
+				}
+			_54:
+				frac_Q7 = v53 & int32(0x7f)
+				if lz&int32(1) != 0 {
+					y = int32(32768)
+				} else {
+					y = int32(46214)
+				}
+				y = y >> (lz >> int32(1))
+				y = int32(int64(y) + int64(y)*int64(int16(int32(int16(int32(213)))*int32(int16(frac_Q7))))>>int32(16))
+				v44 = y
+			_45:
+				SNR_Q7 = int32(int64(int32(uint32(v44)<<int32(6))) * int64(int16(SNR_Q7)) >> int32(16))
+			}
+			input_tilt = int32(int64(input_tilt) + int64(tiltWeights[b1])*int64(int16(SNR_Q7))>>int32(16))
+		} else {
+			NrgToNoiseRatio_Q8[b1] = int32(256)
+		}
+		b1 = b1 + 1
+	}
+	/* Mean-of-squares */
+	sumSquared = sumSquared / int32(VAD_N_BANDS) /* Q14 */
+	/* Root-mean-square approximation, scale to dBs, and write to output pointer */
+	v43 = sumSquared
+	if v43 <= int32(0) {
+		v44 = 0
+		goto _57
+	}
+	v46 = v43
+	v47 = v46
+	if v47 != 0 {
+		v33 = int32(32) - (int32(4)*int32(CHAR_BIT) - libc.X__builtin_clz(tls, uint32(v47)))
+	} else {
+		v33 = int32(32)
+	}
+	v48 = v33
+	lzeros = v48
+	lz = lzeros
+	v51 = v46
+	v34 = int32(24) - lzeros
+	x = uint32(v51)
+	r = uint32(v34)
+	m = uint32(-v34)
+	if v34 == int32(0) {
+		v53 = v51
+		goto _66
+	} else {
+		if v34 < int32(0) {
+			v53 = int32(x<<m | x>>(uint32(32)-m))
+			goto _66
+		} else {
+			v53 = int32(x<<(uint32(32)-r) | x>>r)
+			goto _66
+		}
+	}
+_66:
+	frac_Q7 = v53 & int32(0x7f)
+	if lz&int32(1) != 0 {
+		y = int32(32768)
+	} else {
+		y = int32(46214)
+	}
+	y = y >> (lz >> int32(1))
+	y = int32(int64(y) + int64(y)*int64(int16(int32(int16(int32(213)))*int32(int16(frac_Q7))))>>int32(16))
+	v44 = y
+_57:
+	pSNR_dB_Q7 = int32(int16(int32(3) * v44)) /* Q7 */
+	/*********************************/
+	/* Speech Probability Estimation */
+	/*********************************/
+	SA_Q15 = Opus_silk_sigm_Q15(tls, int32(int64(int32(VAD_SNR_FACTOR_Q16))*int64(int16(pSNR_dB_Q7))>>int32(16))-int32(VAD_NEGATIVE_OFFSET_Q5))
+	/**************************/
+	/* Frequency Tilt Measure */
+	/**************************/
+	psEncC.Finput_tilt_Q15 = int32(uint32(Opus_silk_sigm_Q15(tls, input_tilt)-int32(16384)) << int32(1))
+	/**************************************************/
+	/* Scale the sigmoid output based on power levels */
+	/**************************************************/
+	speech_nrg = 0
+	b1 = 0
+	for {
+		if !(b1 < int32(VAD_N_BANDS)) {
+			break
+		}
+		/* Accumulate signal-without-noise energies, higher frequency bands have more weight */
+		speech_nrg = speech_nrg + (b1+int32(1))*((Xnrg[b1]-vad.FNL[b1])>>int32(4))
+		b1 = b1 + 1
+	}
+	if psEncC.Fframe_length == int32(20)*psEncC.Ffs_kHz {
+		speech_nrg = speech_nrg >> int32(1)
+	}
+	/* Power scaling */
+	if speech_nrg <= 0 {
+		SA_Q15 = SA_Q15 >> int32(1)
+	} else {
+		if speech_nrg < int32(16384) {
+			speech_nrg = int32(uint32(speech_nrg) << int32(16))
+			/* square-root */
+			v43 = speech_nrg
+			if v43 <= int32(0) {
+				v44 = 0
+				goto _70
+			}
+			v46 = v43
+			v47 = v46
+			if v47 != 0 {
+				v33 = int32(32) - (int32(4)*int32(CHAR_BIT) - libc.X__builtin_clz(tls, uint32(v47)))
+			} else {
+				v33 = int32(32)
+			}
+			v48 = v33
+			lzeros = v48
+			lz = lzeros
+			v51 = v46
+			v34 = int32(24) - lzeros
+			x = uint32(v51)
+			r = uint32(v34)
+			m = uint32(-v34)
+			if v34 == int32(0) {
+				v53 = v51
+				goto _79
+			} else {
+				if v34 < int32(0) {
+					v53 = int32(x<<m | x>>(uint32(32)-m))
+					goto _79
+				} else {
+					v53 = int32(x<<(uint32(32)-r) | x>>r)
+					goto _79
+				}
+			}
+		_79:
+			frac_Q7 = v53 & int32(0x7f)
+			if lz&int32(1) != 0 {
+				y = int32(32768)
+			} else {
+				y = int32(46214)
+			}
+			y = y >> (lz >> int32(1))
+			y = int32(int64(y) + int64(y)*int64(int16(int32(int16(int32(213)))*int32(int16(frac_Q7))))>>int32(16))
+			v44 = y
+		_70:
+			speech_nrg = v44
+			SA_Q15 = int32(int64(int32(32768)+speech_nrg) * int64(int16(SA_Q15)) >> int32(16))
+		}
+	}
+	/* Copy the resulting speech activity in Q8 */
+	v33 = SA_Q15 >> int32(7)
+	v34 = int32(silk_uint8_MAX1)
+	if v33 < v34 {
+		v37 = v33
+	} else {
+		v37 = v34
+	}
+	v35 = v37
+	psEncC.Fspeech_activity_Q8 = v35
+	/***********************************/
+	/* Energy Level and SNR estimation */
+	/***********************************/
+	/* Smoothing coefficient */
+	smooth_coef_Q16 = int32(int64(int32(VAD_SNR_SMOOTH_COEF_Q18)) * int64(int16(int32(int64(SA_Q15)*int64(int16(SA_Q15))>>int32(16)))) >> int32(16))
+	if psEncC.Fframe_length == int32(10)*psEncC.Ffs_kHz {
+		smooth_coef_Q16 = smooth_coef_Q16 >> int32(1)
+	}
+	b1 = 0
+	for {
+		if !(b1 < int32(VAD_N_BANDS)) {
+			break
+		}
+		/* compute smoothed energy-to-noise ratio per band */
+		vad.FNrgRatioSmth_Q8[b1] = int32(int64(vad.FNrgRatioSmth_Q8[b1]) + int64(NrgToNoiseRatio_Q8[b1]-vad.FNrgRatioSmth_Q8[b1])*int64(int16(smooth_coef_Q16))>>int32(16))
+		/* signal to noise ratio in dB per band */
+		SNR_Q7 = int32(3) * (Opus_silk_lin2log(tls, vad.FNrgRatioSmth_Q8[b1]) - int32(8)*int32(128))
+		/* quality = sigmoid( 0.25 * ( SNR_dB - 16 ) ); */
+		encoder.Finput_quality_bands_Q15[b1] = Opus_silk_sigm_Q15(tls, (SNR_Q7-int32(16)*int32(128))>>int32(4))
+		b1 = b1 + 1
+	}
+	return ret
+}
+
+// C documentation
+//
+//	/**************************/
+//	/* Noise level estimation */
+//	/**************************/
+func silk_VAD_GetNoiseLevels(tls *libc.TLS, pX *[4]OpusT_opus_int32, state *OpusT_silk_VAD_state) {
+	var coef, k, min_coef, v2, v3, v4, v5 int32
+	var inv_nrg, nl, nrg OpusT_opus_int32
+	_, _, _, _, _, _, _, _, _, _ = coef, inv_nrg, k, min_coef, nl, nrg, v2, v3, v4, v5
+	/* Initially faster smoothing */
+	if state.Fcounter < int32(1000) { /* 1000 = 20 sec */
+		min_coef = int32(silk_int16_MAX9) / (state.Fcounter>>int32(4) + int32(1))
+		/* Increment frame counter */
+		state.Fcounter++
+	} else {
+		min_coef = 0
+	}
+	k = 0
+	for {
+		if !(k < int32(VAD_N_BANDS)) {
+			break
+		}
+		/* Get old noise level estimate for current band */
+		nl = state.FNL[k]
+		_ = nl >= int32(0)
+		/* Add bias */
+		if (uint32(pX[k])+uint32(state.FNoiseLevelBias[k]))&uint32(0x80000000) != 0 {
+			v2 = int32(silk_int32_MAX)
+		} else {
+			v2 = pX[k] + state.FNoiseLevelBias[k]
+		}
+		nrg = v2
+		_ = nrg > int32(0)
+		/* Invert energies */
+		inv_nrg = int32(silk_int32_MAX) / nrg
+		_ = inv_nrg >= int32(0)
+		/* Less update when subband energy is high */
+		if nrg > int32(uint32(nl)<<int32(3)) {
+			coef = int32(VAD_NOISE_LEVEL_SMOOTH_COEF_Q16) >> int32(3)
+		} else {
+			if nrg < nl {
+				coef = int32(VAD_NOISE_LEVEL_SMOOTH_COEF_Q16)
+			} else {
+				coef = int32(int64(int32(int64(inv_nrg)*int64(nl)>>int32(16))) * int64(int16(int32(VAD_NOISE_LEVEL_SMOOTH_COEF_Q16)<<int32(1))) >> int32(16))
+			}
+		}
+		/* Initially faster smoothing */
+		v2 = coef
+		v3 = min_coef
+		if v2 > v3 {
+			v5 = v2
+		} else {
+			v5 = v3
+		}
+		v4 = v5
+		coef = v4
+		/* Smooth inverse energies */
+		state.Finv_NL[k] = int32(int64(state.Finv_NL[k]) + int64(inv_nrg-state.Finv_NL[k])*int64(int16(coef))>>int32(16))
+		_ = state.Finv_NL[k] >= int32(0)
+		/* Compute noise level by inverting again */
+		nl = int32(silk_int32_MAX) / state.Finv_NL[k]
+		_ = nl >= int32(0)
+		/* Limit noise levels (guarantee 7 bits of head room) */
+		if nl < int32(0x00FFFFFF) {
+			v2 = nl
+		} else {
+			v2 = int32(0x00FFFFFF)
+		}
+		nl = v2
+		/* Store as part of state */
+		state.FNL[k] = nl
+		k = k + 1
+	}
+}
+
+const silk_int16_MAX10 = 0x7FFF
+const silk_uint8_MAX2 = 0xFF
+
+// C documentation
+//
+//	/* Compute quantization errors for an LPC_order element input vector for a VQ codebook */
+func Opus_silk_NLSF_VQ(tls *libc.TLS, err_Q24 *OpusT_opus_int32, in_Q15 *OpusT_opus_int16, pCB_Q8 *OpusT_opus_uint8, pWght_Q9 *OpusT_opus_int16, K int32, LPC_order int32) {
+	if !(LPC_order&int32(1) == int32(0)) {
+		opusCeltFatal(tls, opusDiagnosticString(7000), opusDiagnosticString(7041), int32(49))
+	}
+	if K <= 0 {
+		return
+	}
+	output := unsafe.Slice(err_Q24, int(K))
+	input := unsafe.Slice(in_Q15, int(LPC_order))
+	codebook := unsafe.Slice(pCB_Q8, int(K)*int(LPC_order))
+	weights := unsafe.Slice(pWght_Q9, len(codebook))
+	for i := range output {
+		var sum, prediction OpusT_opus_int32
+		for m := int(LPC_order) - 1; m >= 0; m-- {
+			index := i*int(LPC_order) + m
+			diff := int32(input[m]) - (int32(codebook[index]) << 7)
+			// silk_SMULBB narrows both operands before multiplying.
+			weighted := int32(int16(diff)) * int32(weights[index])
+			error := weighted - (prediction >> 1)
+			if error <= 0 {
+				error = -error
+			}
+			sum += error
+			prediction = weighted
+		}
+		output[i] = sum
+	}
+}
+
+// C documentation
+//
+//	/* Unpack predictor values and indices for entropy coding tables */
+func Opus_silk_NLSF_unpack(tls *libc.TLS, ec_ix *OpusT_opus_int16, pred_Q8 *OpusT_opus_uint8, cb *OpusT_silk_NLSF_CB_struct, CB1_index int32) {
+	order := int(cb.Forder)
+	indices, prediction := unsafe.Slice(ec_ix, order), unsafe.Slice(pred_Q8, order)
+	// Codebook pointer fields remain legacy boundaries; the views are typed.
+	selectors := unsafe.Slice(cb.Fec_sel, int(cb.FnVectors)*order/2)
+	predictors := unsafe.Slice(cb.Fpred_Q8, 2*(order-1))
+	base := int(CB1_index) * order / 2
+	for i := 0; i < order; i += 2 {
+		entry := selectors[base+i/2]
+		indices[i] = int16((entry>>1)&7) * (2*NLSF_QUANT_MAX_AMPLITUDE + 1)
+		prediction[i] = predictors[i+int(entry&1)*(order-1)]
+		indices[i+1] = int16((entry>>5)&7) * (2*NLSF_QUANT_MAX_AMPLITUDE + 1)
+		prediction[i+1] = predictors[i+int((entry>>4)&1)*(order-1)+1]
+	}
+}
+
+// C documentation
+//
+//	/* Delayed-decision quantizer for NLSF residuals */
+func Opus_silk_NLSF_del_dec_quant(tls *libc.TLS, indices *int8, x, w *int16, pred *byte, ix *int16, rates *byte, step int32, inv int16, mu int32, order int16) int32 {
+	return silkNLSFDelayedQuant(tls, indices, x, w, pred, ix, rates, step, inv, mu, order)
+}
+
+func silkNLSFRateRow(rates *byte, offset int16) []byte {
+	const width = 2*NLSF_QUANT_MAX_AMPLITUDE + 1
+	if offset < 0 {
+		// Preserve caller-owned rows preceding an interior rate-table base.
+		return unsafe.Slice((*byte)(unsafe.Add(unsafe.Pointer(rates), offset)), width)
+	}
+	return unsafe.Slice(rates, int64(offset)+width)[offset:]
+}
+
+func silkNLSFDelayedQuant(tls *libc.TLS, indices *int8, x_Q10, w_Q5 *int16, pred_coef_Q8 *byte, ec_ix *int16, ec_rates_Q5 *byte, quant_step_size_Q16 int32, inv_quant_step_size_Q6 int16, mu_Q20 int32, order int16) (r int32) {
+	output := unsafe.Slice(indices, max(int(order), 1))
+	input := unsafe.Slice(x_Q10, max(int(order), 0))
+	weights := unsafe.Slice(w_Q5, max(int(order), 0))
+	predictors := unsafe.Slice(pred_coef_Q8, max(int(order), 0))
+	rateIndices := unsafe.Slice(ec_ix, max(int(order), 0))
+	var RD_Q25 [8]OpusT_opus_int32
+	var RD_max_Q25, RD_min_Q25 [4]OpusT_opus_int32
+	var RD_tmp_Q25, max_min_Q25, min_Q25, min_max_Q25 OpusT_opus_int32
+	var diff_Q10, i, in_Q10, ind_max_min, ind_min_max, ind_tmp, j, nStates, pred_Q10, rate0_Q5, rate1_Q5, res_Q10, v4, v5 int32
+	var ind_sort [4]int32
+	var out0_Q10, out1_Q10 OpusT_opus_int16
+	var out0_Q10_table, out1_Q10_table [20]int32
+	var prev_out_Q10 [8]OpusT_opus_int16
+	var rates_Q5 []byte
+	var ind [4][16]OpusT_opus_int8
+	_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ = RD_Q25, RD_max_Q25, RD_min_Q25, RD_tmp_Q25, diff_Q10, i, in_Q10, ind_max_min, ind_min_max, ind_sort, ind_tmp, j, max_min_Q25, min_Q25, min_max_Q25, nStates, out0_Q10, out0_Q10_table, out1_Q10, out1_Q10_table, pred_Q10, prev_out_Q10, rate0_Q5, rate1_Q5, rates_Q5, res_Q10, v4, v5
+	i = -int32(NLSF_QUANT_MAX_AMPLITUDE_EXT)
+	for {
+		if !(i <= int32(NLSF_QUANT_MAX_AMPLITUDE_EXT)-int32(1)) {
+			break
+		}
+		out0_Q10 = int16(int32(uint32(i) << int32(10)))
+		out1_Q10 = int16(int32(out0_Q10) + int32(1024))
+		if i > 0 {
+			out0_Q10 = int16(int32(out0_Q10) - int32(102))
+			out1_Q10 = int16(int32(out1_Q10) - int32(102))
+		} else {
+			if i == 0 {
+				out1_Q10 = int16(int32(out1_Q10) - int32(102))
+			} else {
+				if i == -int32(1) {
+					out0_Q10 = int16(int32(out0_Q10) + int32(102))
+				} else {
+					out0_Q10 = int16(int32(out0_Q10) + int32(102))
+					out1_Q10 = int16(int32(out1_Q10) + int32(102))
+				}
+			}
+		}
+		out0_Q10_table[i+int32(NLSF_QUANT_MAX_AMPLITUDE_EXT)] = int32(out0_Q10) * int32(int16(quant_step_size_Q16)) >> int32(16)
+		out1_Q10_table[i+int32(NLSF_QUANT_MAX_AMPLITUDE_EXT)] = int32(out1_Q10) * int32(int16(quant_step_size_Q16)) >> int32(16)
+		i = i + 1
+	}
+	_ = int32(1)<<int32(NLSF_QUANT_DEL_DEC_STATES_LOG2)&(int32(1)<<int32(NLSF_QUANT_DEL_DEC_STATES_LOG2)-int32(1)) == int32(0) /* must be power of two */
+	nStates = int32(1)
+	RD_Q25[0] = 0
+	prev_out_Q10[0] = 0
+	i = int32(order) - int32(1)
+	for {
+		if !(i >= 0) {
+			break
+		}
+		rates_Q5 = silkNLSFRateRow(ec_rates_Q5, rateIndices[i])
+		in_Q10 = int32(input[i])
+		j = 0
+		for {
+			if !(j < nStates) {
+				break
+			}
+			pred_Q10 = int32(int16(predictors[i])) * int32(prev_out_Q10[j]) >> int32(8)
+			res_Q10 = in_Q10 - pred_Q10
+			ind_tmp = int32(inv_quant_step_size_Q6) * int32(int16(res_Q10)) >> int32(16)
+			if ind_tmp > int32(NLSF_QUANT_MAX_AMPLITUDE_EXT)-int32(1) {
+				v4 = int32(NLSF_QUANT_MAX_AMPLITUDE_EXT) - int32(1)
+			} else {
+				if ind_tmp < -int32(NLSF_QUANT_MAX_AMPLITUDE_EXT) {
+					v5 = -int32(NLSF_QUANT_MAX_AMPLITUDE_EXT)
+				} else {
+					v5 = ind_tmp
+				}
+				v4 = v5
+			}
+			ind_tmp = v4
+			ind[j][i] = int8(ind_tmp)
+			/* compute outputs for ind_tmp and ind_tmp + 1 */
+			out0_Q10 = int16(out0_Q10_table[ind_tmp+int32(NLSF_QUANT_MAX_AMPLITUDE_EXT)])
+			out1_Q10 = int16(out1_Q10_table[ind_tmp+int32(NLSF_QUANT_MAX_AMPLITUDE_EXT)])
+			out0_Q10 = int16(int32(out0_Q10) + pred_Q10)
+			out1_Q10 = int16(int32(out1_Q10) + pred_Q10)
+			prev_out_Q10[j] = out0_Q10
+			prev_out_Q10[j+nStates] = out1_Q10
+			/* compute RD for ind_tmp and ind_tmp + 1 */
+			if ind_tmp+int32(1) >= int32(NLSF_QUANT_MAX_AMPLITUDE) {
+				if ind_tmp+int32(1) == int32(NLSF_QUANT_MAX_AMPLITUDE) {
+					rate0_Q5 = int32(rates_Q5[ind_tmp+NLSF_QUANT_MAX_AMPLITUDE])
+					rate1_Q5 = 280
+				} else {
+					rate0_Q5 = int32(280) - int32(43)*int32(NLSF_QUANT_MAX_AMPLITUDE) + int32(int16(int32(43)))*int32(int16(ind_tmp))
+					rate1_Q5 = rate0_Q5 + int32(43)
+				}
+			} else {
+				if ind_tmp <= -int32(NLSF_QUANT_MAX_AMPLITUDE) {
+					if ind_tmp == -int32(NLSF_QUANT_MAX_AMPLITUDE) {
+						rate0_Q5 = int32(280)
+						rate1_Q5 = int32(rates_Q5[ind_tmp+1+NLSF_QUANT_MAX_AMPLITUDE])
+					} else {
+						rate0_Q5 = int32(280) - int32(43)*int32(NLSF_QUANT_MAX_AMPLITUDE) + int32(int16(-int32(43)))*int32(int16(ind_tmp))
+						rate1_Q5 = rate0_Q5 - int32(43)
+					}
+				} else {
+					rate0_Q5 = int32(rates_Q5[ind_tmp+NLSF_QUANT_MAX_AMPLITUDE])
+					rate1_Q5 = int32(rates_Q5[ind_tmp+1+NLSF_QUANT_MAX_AMPLITUDE])
+				}
+			}
+			RD_tmp_Q25 = RD_Q25[j]
+			diff_Q10 = in_Q10 - int32(out0_Q10)
+			RD_Q25[j] = RD_tmp_Q25 + int32(int16(diff_Q10))*int32(int16(diff_Q10))*int32(weights[i]) + int32(int16(mu_Q20))*int32(int16(rate0_Q5))
+			diff_Q10 = in_Q10 - int32(out1_Q10)
+			RD_Q25[j+nStates] = RD_tmp_Q25 + int32(int16(diff_Q10))*int32(int16(diff_Q10))*int32(weights[i]) + int32(int16(mu_Q20))*int32(int16(rate1_Q5))
+			j = j + 1
+		}
+		if nStates <= int32(1)<<int32(NLSF_QUANT_DEL_DEC_STATES_LOG2)/int32(2) {
+			/* double number of states and copy */
+			j = 0
+			for {
+				if !(j < nStates) {
+					break
+				}
+				ind[j+nStates][i] = OpusT_opus_int8(int32(ind[j][i]) + int32(1))
+				j = j + 1
+			}
+			nStates = int32(uint32(nStates) << int32(1))
+			j = nStates
+			for {
+				if !(j < int32(1)<<int32(NLSF_QUANT_DEL_DEC_STATES_LOG2)) {
+					break
+				}
+				ind[j][i] = ind[j-nStates][i]
+				j = j + 1
+			}
+		} else {
+			/* sort lower and upper half of RD_Q25, pairwise */
+			j = 0
+			for {
+				if !(j < int32(1)<<int32(NLSF_QUANT_DEL_DEC_STATES_LOG2)) {
+					break
+				}
+				if RD_Q25[j] > RD_Q25[j+int32(1)<<int32(NLSF_QUANT_DEL_DEC_STATES_LOG2)] {
+					RD_max_Q25[j] = RD_Q25[j]
+					RD_min_Q25[j] = RD_Q25[j+int32(1)<<int32(NLSF_QUANT_DEL_DEC_STATES_LOG2)]
+					RD_Q25[j] = RD_min_Q25[j]
+					RD_Q25[j+int32(1)<<int32(NLSF_QUANT_DEL_DEC_STATES_LOG2)] = RD_max_Q25[j]
+					/* swap prev_out values */
+					out0_Q10 = prev_out_Q10[j]
+					prev_out_Q10[j] = prev_out_Q10[j+int32(1)<<int32(NLSF_QUANT_DEL_DEC_STATES_LOG2)]
+					prev_out_Q10[j+int32(1)<<int32(NLSF_QUANT_DEL_DEC_STATES_LOG2)] = out0_Q10
+					ind_sort[j] = j + int32(1)<<int32(NLSF_QUANT_DEL_DEC_STATES_LOG2)
+				} else {
+					RD_min_Q25[j] = RD_Q25[j]
+					RD_max_Q25[j] = RD_Q25[j+int32(1)<<int32(NLSF_QUANT_DEL_DEC_STATES_LOG2)]
+					ind_sort[j] = j
+				}
+				j = j + 1
+			}
+			/* compare the highest RD values of the winning half with the lowest one in the losing half, and copy if necessary */
+			/* afterwards ind_sort[] will contain the indices of the NLSF_QUANT_DEL_DEC_STATES winning RD values */
+			for int32(1) != 0 {
+				min_max_Q25 = int32(silk_int32_MAX)
+				max_min_Q25 = 0
+				ind_min_max = 0
+				ind_max_min = 0
+				j = 0
+				for {
+					if !(j < int32(1)<<int32(NLSF_QUANT_DEL_DEC_STATES_LOG2)) {
+						break
+					}
+					if min_max_Q25 > RD_max_Q25[j] {
+						min_max_Q25 = RD_max_Q25[j]
+						ind_min_max = j
+					}
+					if max_min_Q25 < RD_min_Q25[j] {
+						max_min_Q25 = RD_min_Q25[j]
+						ind_max_min = j
+					}
+					j = j + 1
+				}
+				if min_max_Q25 >= max_min_Q25 {
+					break
+				}
+				/* copy ind_min_max to ind_max_min */
+				ind_sort[ind_max_min] = ind_sort[ind_min_max] ^ int32(1)<<int32(NLSF_QUANT_DEL_DEC_STATES_LOG2)
+				RD_Q25[ind_max_min] = RD_Q25[ind_min_max+int32(1)<<int32(NLSF_QUANT_DEL_DEC_STATES_LOG2)]
+				prev_out_Q10[ind_max_min] = prev_out_Q10[ind_min_max+int32(1)<<int32(NLSF_QUANT_DEL_DEC_STATES_LOG2)]
+				RD_min_Q25[ind_max_min] = 0
+				RD_max_Q25[ind_min_max] = int32(silk_int32_MAX)
+				ind[ind_max_min] = ind[ind_min_max]
+			}
+			/* increment index if it comes from the upper half */
+			j = 0
+			for {
+				if !(j < int32(1)<<int32(NLSF_QUANT_DEL_DEC_STATES_LOG2)) {
+					break
+				}
+				ind[j][i] = OpusT_opus_int8(int32(ind[j][i]) + ind_sort[j]>>int32(NLSF_QUANT_DEL_DEC_STATES_LOG2))
+				j = j + 1
+			}
+		}
+		i = i - 1
+	}
+	/* last sample: find winner, copy indices and return RD value */
+	ind_tmp = 0
+	min_Q25 = int32(silk_int32_MAX)
+	j = 0
+	for {
+		if !(j < int32(2)*(int32(1)<<int32(NLSF_QUANT_DEL_DEC_STATES_LOG2))) {
+			break
+		}
+		if min_Q25 > RD_Q25[j] {
+			min_Q25 = RD_Q25[j]
+			ind_tmp = j
+		}
+		j = j + 1
+	}
+	j = 0
+	for {
+		if !(j < int32(order)) {
+			break
+		}
+		output[j] = ind[ind_tmp&(int32(1)<<int32(NLSF_QUANT_DEL_DEC_STATES_LOG2)-int32(1))][j]
+		_ = int32(output[j]) >= -int32(NLSF_QUANT_MAX_AMPLITUDE_EXT)
+		_ = int32(output[j]) <= int32(NLSF_QUANT_MAX_AMPLITUDE_EXT)
+		j = j + 1
+	}
+	output[0] = int8(int32(output[0]) + ind_tmp>>int32(NLSF_QUANT_DEL_DEC_STATES_LOG2))
+	_ = int32(output[0]) <= int32(NLSF_QUANT_MAX_AMPLITUDE_EXT)
+	_ = min_Q25 >= int32(0)
+	return min_Q25
+}
+
+const silk_int16_MAX11 = 32767
+
+// C documentation
+//
+//	/* Convert adaptive Mid/Side representation to Left/Right stereo signal */
